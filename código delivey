@@ -1,0 +1,3079 @@
+// =============================================
+// MERCADO FRESH - JAVASCRIPT PRINCIPAL
+// Versão corrigida e comentada
+// 
+// CORREÇÕES DESTA VERSÃO:
+// 1. QR Code fecha automaticamente ao trocar para "dinheiro"
+// 2. QR Code fecha automaticamente ao remover/alterar itens do carrinho
+// 3. Estado PIX é limpo corretamente nessas situações
+// 4. Funções melhor organizadas e comentadas
+// =============================================
+
+
+// =============================================
+// CONFIGURAÇÃO DO SUPABASE
+// URL e chave anônima para conectar ao banco de dados
+// =============================================
+const SUPABASE_URL = 'https://ogoihpynvojksngbogwx.supabase.co';
+const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Im9nb2locHludm9qa3NuZ2JvZ3d4Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3NjIwOTU0MTcsImV4cCI6MjA3NzY3MTQxN30.dXLl-P149zkS2GAZB8_dnI9UAaHHaA0DyA5Tz36VB90';
+
+// Variável que vai guardar o cliente do Supabase após a inicialização
+let supabaseClient = null;
+
+
+// =============================================
+// LOADING GLOBAL (TELA DE CARREGAMENTO)
+// Exibe uma tela de carregamento com spinner enquanto
+// o sistema inicializa e os produtos são carregados
+// =============================================
+
+/**
+ * Exibe a tela de carregamento global.
+ * Remove qualquer loading anterior antes de criar um novo.
+ */
+function mostrarLoadingGlobal() {
+    esconderLoadingGlobal();
+
+    const loadingOverlay = document.createElement('div');
+    loadingOverlay.id = 'global-loading';
+    loadingOverlay.innerHTML = `
+        <div class="fixed inset-0 bg-white/95 dark:bg-gray-900/95 z-[9999] flex flex-col items-center justify-center" style="backdrop-filter: blur(8px);">
+            <div class="relative">
+                <div class="w-24 h-24 border-4 border-green-100 rounded-full"></div>
+                <div class="absolute top-0 left-0 w-24 h-24 border-4 border-green-500 rounded-full border-t-transparent animate-spin"></div>
+            </div>
+            <div class="text-center mt-8">
+                <h2 class="text-2xl font-bold text-gray-800 dark:text-white mb-2">Carregando</h2>
+                <p id="loading-status" class="text-gray-600 dark:text-gray-400">Inicializando sistema...</p>
+            </div>
+            <div class="flex space-x-2 mt-6">
+                <div class="w-3 h-3 bg-green-500 rounded-full animate-bounce" style="animation-delay: 0s"></div>
+                <div class="w-3 h-3 bg-green-500 rounded-full animate-bounce" style="animation-delay: 0.1s"></div>
+                <div class="w-3 h-3 bg-green-500 rounded-full animate-bounce" style="animation-delay: 0.2s"></div>
+            </div>
+        </div>
+    `;
+    document.body.appendChild(loadingOverlay);
+    document.body.style.overflow = 'hidden'; // Impede scroll enquanto carrega
+}
+
+/**
+ * Atualiza o texto do status no loading global.
+ * Útil para mostrar em qual etapa o carregamento está.
+ */
+function atualizarStatusLoading(mensagem) {
+    const statusEl = document.getElementById('loading-status');
+    if (statusEl) statusEl.textContent = mensagem;
+}
+
+/**
+ * Esconde a tela de carregamento global com animação de fade out.
+ */
+function esconderLoadingGlobal() {
+    const loadingOverlay = document.getElementById('global-loading');
+    if (loadingOverlay) {
+        loadingOverlay.style.opacity = '0';
+        loadingOverlay.style.transition = 'opacity 0.5s ease';
+        setTimeout(() => {
+            loadingOverlay.remove();
+            document.body.style.overflow = ''; // Libera o scroll
+        }, 500);
+    }
+}
+
+/**
+ * Substitui o loading por uma tela de erro de conexão.
+ * Mostra um botão para tentar recarregar a página.
+ */
+function mostrarErroCarregamento(mensagem) {
+    const loadingOverlay = document.getElementById('global-loading');
+    if (loadingOverlay) {
+        loadingOverlay.innerHTML = `
+            <div class="fixed inset-0 bg-white dark:bg-gray-900 z-[9999] flex flex-col items-center justify-center p-6">
+                <div class="text-red-500 mb-4">
+                    <span class="material-symbols-outlined text-7xl">error</span>
+                </div>
+                <div class="text-center max-w-md">
+                    <h2 class="text-2xl font-bold text-gray-800 dark:text-white mb-2">Erro de Conexão</h2>
+                    <p class="text-gray-600 dark:text-gray-400 mb-6">${mensagem || 'Não foi possível conectar ao banco de dados.'}</p>
+                    <button onclick="location.reload()" class="bg-green-600 hover:bg-green-700 text-white px-8 py-3 rounded-lg font-semibold transition-colors shadow-lg">
+                        Tentar Novamente
+                    </button>
+                </div>
+            </div>
+        `;
+    }
+}
+
+
+// =============================================
+// CSS DAS ANIMAÇÕES
+// Injetado dinamicamente uma única vez no <head>
+// =============================================
+if (!document.querySelector('#loading-styles')) {
+    const style = document.createElement('style');
+    style.id = 'loading-styles';
+    style.textContent = `
+        @keyframes spin { to { transform: rotate(360deg); } }
+        @keyframes bounce { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-10px); } }
+        @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
+        @keyframes slideUp { from { opacity: 0; transform: translateY(30px) scale(0.95); } to { opacity: 1; transform: translateY(0) scale(1); } }
+        @keyframes fadeInScale { from { opacity: 0; transform: scale(0.9); } to { opacity: 1; transform: scale(1); } }
+        @keyframes pulse-slow { 0%, 100% { opacity: 1; } 50% { opacity: 0.7; } }
+        .animate-spin { animation: spin 1s linear infinite; }
+        .animate-bounce { animation: bounce 1s infinite; }
+        .animate-fade-in { animation: fadeIn 0.3s ease-out; }
+        .animate-slide-up { animation: slideUp 0.4s ease-out; }
+        .animate-fade-in-scale { animation: fadeInScale 0.3s ease-out; }
+        .animate-pulse-slow { animation: pulse-slow 2s ease-in-out infinite; }
+        .no-scrollbar::-webkit-scrollbar { display: none; }
+        .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+        #global-loading { position: fixed; top: 0; left: 0; width: 100%; height: 100%; z-index: 9999; }
+        .custom-scrollbar::-webkit-scrollbar { width: 4px; }
+        .custom-scrollbar::-webkit-scrollbar-track { background: #f3f4f6; border-radius: 4px; }
+        .custom-scrollbar::-webkit-scrollbar-thumb { background: #d1d5db; border-radius: 4px; }
+        button:disabled { opacity: 0.7; cursor: not-allowed !important; }
+    `;
+    document.head.appendChild(style);
+}
+
+
+// =============================================
+// VARIÁVEIS GLOBAIS DA APLICAÇÃO
+// =============================================
+let produtos = [];                                          // Lista de todos os produtos carregados
+let carrinho = JSON.parse(localStorage.getItem('carrinho')) || []; // Carrinho persistido no localStorage
+let categoriaAtual = '';                                    // Categoria selecionada no filtro
+let isMobileMenuOpen = false;                               // Estado do menu mobile
+let checkoutStep = 1;                                       // Etapa atual do checkout (1=carrinho, 2=pagamento, 3=confirmação)
+let selectedPaymentMethod = 'pix';                          // Método de pagamento selecionado
+let precisaDeTroco = false;                                 // Se o cliente precisa de troco (dinheiro)
+let produtosPromocao = [];                                  // Produtos em promoção para o carrossel
+let currentSlide = 0;                                       // Slide atual do carrossel
+let autoSlideInterval;                                      // Intervalo do auto-slide do carrossel
+let isScrolling = false;                                    // Flag para evitar conflito no scroll do carrossel
+let scrollAnimationFrame;                                   // ID do requestAnimationFrame do scroll
+
+
+// =============================================
+// CONFIGURAÇÕES GERAIS
+// =============================================
+const API_BASE = window.location.origin; // URL base da aplicação (Netlify functions)
+const CONFIG = {
+    WHATSAPP_NUMBER: '5583991156097',   // Número do WhatsApp do mercado
+    TAXA_ENTREGA: 1.00,                  // Taxa de entrega fixa em R$
+    TIMEOUT_PIX: 15000,                  // Timeout para gerar PIX (15 segundos)
+    VERIFICACAO_INTERVALO: 3000,         // Intervalo de verificação do PIX (3 segundos)
+    MAX_TENTATIVAS: 60,                  // Máximo de verificações antes de expirar (60 * ~2s = ~2 min)
+    DEBOUNCE_TIME: 10000                 // Tempo mínimo entre gerações de PIX (10 segundos)
+};
+
+// Estado global dos pagamentos e pedidos
+const state = {
+    currentPaymentId: null,       // ID do pagamento PIX em andamento
+    paymentCheckInterval: null,   // Referência ao setTimeout de verificação
+    pedidoAtual: null,            // ID do pedido atual (ex: AB123456)
+    isPixProcessing: false,       // Evita duplo clique no botão de PIX
+    isPaymentConfirmed: false,    // Se o pagamento já foi confirmado
+    isWhatsAppSent: false,        // Se o WhatsApp já foi aberto
+    lastPaymentTime: 0            // Timestamp do último pagamento (para debounce)
+};
+
+
+// =============================================
+// UTILITÁRIOS
+// Funções auxiliares reutilizadas em todo o código
+// =============================================
+const Utils = {
+
+    /**
+     * Formata um número para o padrão de moeda brasileira.
+     * Ex: 12.5 → "R$ 12,50"
+     */
+    formatarPreco(preco) {
+        return 'R$ ' + parseFloat(preco).toFixed(2).replace('.', ',');
+    },
+
+    /**
+     * Gera um ID único para o pedido.
+     * Formato: 2 letras maiúsculas + 6 últimos dígitos do timestamp.
+     * Ex: "AB123456"
+     */
+    gerarIdPedido() {
+        const timestamp = Date.now().toString().slice(-6);
+        const letras = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+        let id = '';
+        for (let i = 0; i < 2; i++) {
+            id += letras.charAt(Math.floor(Math.random() * letras.length));
+        }
+        return id + timestamp;
+    },
+
+    /**
+     * Remove todos os caracteres não numéricos de um telefone.
+     * Ex: "(83) 99115-6097" → "83991156097"
+     */
+    limparTelefone(telefone) {
+        return telefone ? telefone.replace(/\D/g, '') : '';
+    },
+
+    /**
+     * Verifica se é seguro processar um novo pagamento.
+     * Bloqueia se: já está processando, já foi confirmado, ou se foi
+     * feito há menos de DEBOUNCE_TIME milissegundos.
+     */
+    podeProcessarPagamento() {
+        const agora = Date.now();
+        const tempoDesdeUltimo = agora - state.lastPaymentTime;
+        if (state.isPixProcessing || state.isPaymentConfirmed || tempoDesdeUltimo < CONFIG.DEBOUNCE_TIME) {
+            console.warn('🔒 Pagamento bloqueado - aguarde');
+            return false;
+        }
+        return true;
+    },
+
+    /**
+     * Busca um elemento pelo ID e avisa no console se não encontrar.
+     * Evita erros silenciosos de elementos ausentes no HTML.
+     */
+    safeGetElement(id) {
+        const el = document.getElementById(id);
+        if (!el) console.warn(`⚠️ Elemento não encontrado: #${id}`);
+        return el;
+    },
+
+    /**
+     * Retorna o texto e a classe CSS de status de estoque baseado na quantidade.
+     * Retorna: { text: string, class: string }
+     */
+    getStatusEstoque(estoque) {
+        if (estoque <= 0) return { text: 'Fora de estoque', class: 'text-red-500' };
+        if (estoque <= 5) return { text: 'Poucas unidades', class: 'text-amber-500' };
+        return { text: 'Em estoque', class: 'text-green-600 dark:text-green-400' };
+    },
+
+    /**
+     * Calcula subtotal, taxa de entrega e total do pedido atual.
+     * Retorna: { subtotal, taxaEntrega, total }
+     */
+    calcularTotalPedidoComTaxa() {
+        const subtotal = carrinho.reduce((total, item) => total + (item.preco * item.quantidade), 0);
+        return {
+            subtotal: subtotal,
+            taxaEntrega: CONFIG.TAXA_ENTREGA,
+            total: subtotal + CONFIG.TAXA_ENTREGA
+        };
+    },
+
+    /**
+     * Formata o input de troco para aceitar apenas números e vírgula,
+     * com no máximo 2 casas decimais.
+     */
+    formatarValorTroco(input) {
+        let valor = input.value.replace(/[^\d,]/g, '');
+        const partes = valor.split(',');
+        if (partes.length > 2) valor = partes[0] + ',' + partes.slice(1).join('');
+        if (partes.length > 1 && partes[1].length > 2) valor = partes[0] + ',' + partes[1].substring(0, 2);
+        input.value = valor;
+    },
+
+    /**
+     * Envolve o termo buscado em uma tag <mark> para destacar nos resultados.
+     * Ex: "frango" em "Peito de frango" → "Peito de <mark>frango</mark>"
+     */
+    destacarTermo(texto, termo) {
+        if (!termo || termo.trim() === '') return texto;
+        const regex = new RegExp(`(${termo.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')})`, 'gi');
+        return texto.replace(regex, '<mark class="bg-yellow-200 dark:bg-yellow-600 px-1 rounded">$1</mark>');
+    }
+};
+
+
+// =============================================
+// SUPABASE - INICIALIZAÇÃO
+// Carrega a biblioteca do Supabase via CDN e
+// cria o cliente de conexão com o banco de dados
+// =============================================
+
+/**
+ * Ponto de entrada da inicialização do Supabase.
+ * Se a biblioteca já estiver carregada, cria o cliente direto.
+ * Caso contrário, injeta o script via CDN e aguarda o carregamento.
+ */
+function inicializarSupabase() {
+    console.log('🔄 Inicializando Supabase...');
+    atualizarStatusLoading('Carregando bibliotecas...');
+
+    if (typeof window.supabase === 'undefined') {
+        console.log('📦 Carregando biblioteca Supabase via CDN...');
+        const script = document.createElement('script');
+        script.src = 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js';
+        script.onload = () => {
+            console.log('✅ Biblioteca carregada com sucesso');
+            criarClienteSupabase();
+        };
+        script.onerror = () => {
+            mostrarErroCarregamento('Não foi possível carregar a biblioteca do Supabase');
+        };
+        document.head.appendChild(script);
+    } else {
+        console.log('✅ Biblioteca Supabase já disponível');
+        criarClienteSupabase();
+    }
+}
+
+/**
+ * Cria o cliente Supabase e sobrescreve window.supabase com ele.
+ * Em seguida, testa a conexão com o banco.
+ */
+function criarClienteSupabase() {
+    try {
+        console.log('⚙️ Criando cliente Supabase...');
+        atualizarStatusLoading('Conectando ao banco de dados...');
+
+        supabaseClient = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+        window.supabase = supabaseClient; // Torna acessível globalmente
+
+        console.log('✅ Cliente criado');
+        testarConexao();
+    } catch (error) {
+        console.error('❌ Erro ao criar cliente:', error);
+        mostrarErroCarregamento('Erro na configuração do Supabase: ' + error.message);
+    }
+}
+
+/**
+ * Testa a conexão fazendo uma consulta simples (busca 1 produto).
+ * Se funcionar, inicia a aplicação. Se não, exibe erro.
+ */
+async function testarConexao() {
+    try {
+        console.log('🔍 Testando conexão com o banco...');
+        atualizarStatusLoading('Verificando conexão...');
+
+        const { data, error } = await supabaseClient
+            .from('produtos2025')
+            .select('id, nome')
+            .limit(1);
+
+        if (error) throw error;
+
+        console.log('✅ Conexão estabelecida com sucesso!');
+        atualizarStatusLoading('Conexão OK! Carregando produtos...');
+
+        // Pequeno delay para o usuário ver a mensagem de sucesso
+        setTimeout(() => iniciarAplicacao(), 800);
+
+    } catch (error) {
+        console.error('❌ Erro na conexão:', error);
+        mostrarErroCarregamento('Erro de conexão: ' + error.message);
+    }
+}
+
+/**
+ * Exibe um erro de carregamento dentro do container de produtos.
+ * Chamado quando o carregamento dos produtos falha após a inicialização.
+ */
+function mostrarErro(mensagem) {
+    console.error('🚨 ERRO:', mensagem);
+    const container = document.getElementById('produtos-container');
+    if (container) {
+        container.innerHTML = `
+            <div class="col-span-full text-center py-12">
+                <span class="material-symbols-outlined text-6xl text-red-500 mb-4">error</span>
+                <h3 class="text-xl font-semibold text-red-600 mb-2">Erro de Conexão</h3>
+                <p class="text-gray-600 mb-4">${mensagem}</p>
+                <button onclick="location.reload()" class="bg-primary text-white px-6 py-2 rounded-lg hover:bg-primary/90 transition-colors">
+                    Tentar Novamente
+                </button>
+            </div>
+        `;
+    }
+    esconderLoadingGlobal();
+}
+
+
+// =============================================
+// GESTÃO DO CARRINHO
+// Responsável por ler, salvar e calcular o carrinho
+// =============================================
+const CarrinhoManager = {
+
+    /**
+     * Lê o carrinho do localStorage com tratamento de erro.
+     * Retorna array vazio se não houver dados ou se o JSON for inválido.
+     */
+    get() {
+        try {
+            const data = localStorage.getItem('carrinho');
+            return data ? JSON.parse(data) : [];
+        } catch (e) {
+            return [];
+        }
+    },
+
+    /**
+     * Salva o carrinho no localStorage.
+     */
+    set(carrinho) {
+        try {
+            localStorage.setItem('carrinho', JSON.stringify(carrinho));
+        } catch (e) {
+            console.error('Erro ao salvar carrinho:', e);
+        }
+    },
+
+    /**
+     * Esvazia o carrinho completamente (memória + localStorage + UI).
+     * 
+     * CORREÇÃO: Também cancela o PIX se estiver ativo,
+     * pois o valor do carrinho mudou para zero.
+     */
+    limpar() {
+        carrinho = [];
+        this.set([]);
+        atualizarContadorCarrinho();
+        atualizarSidebarCarrinho();
+        // ✅ NOVO: cancela PIX pendente ao limpar carrinho
+        PixManager.cancelarPorMudancaCarrinho();
+    },
+
+    /**
+     * Calcula os totais do carrinho atual.
+     * Retorna: { subtotal, taxaEntrega, total, itens }
+     */
+    calcularTotais() {
+        const subtotal = carrinho.reduce((total, item) => total + (item.preco * item.quantidade), 0);
+        return {
+            subtotal,
+            taxaEntrega: CONFIG.TAXA_ENTREGA,
+            total: subtotal + CONFIG.TAXA_ENTREGA,
+            itens: carrinho
+        };
+    }
+};
+
+
+// =============================================
+// GESTÃO DO PIX
+// Controla todo o fluxo de geração, verificação
+// e confirmação do pagamento via PIX
+// =============================================
+const PixManager = {
+    _isVerificando: false,         // Flag para não iniciar verificação duplicada
+    _ultimaVerificacao: 0,         // Timestamp da última verificação bem-sucedida
+    _cacheStatus: null,            // Cache do último status recebido
+    _cacheExpiry: 5000,            // Validade do cache em ms (5 segundos)
+
+    /**
+     * Para todos os intervalos de verificação e libera as flags de processamento.
+     */
+    limparVerificacoes() {
+        if (state.paymentCheckInterval) {
+            clearTimeout(state.paymentCheckInterval);
+            state.paymentCheckInterval = null;
+        }
+        this._isVerificando = false;
+        state.isPixProcessing = false;
+    },
+
+    /**
+     * Reseta completamente a interface do PIX ao estado inicial.
+     * Esconde o QR Code, reabilita o botão, limpa o estado.
+     * 
+     * USADO QUANDO:
+     * - Usuário troca para dinheiro
+     * - Usuário remove itens do carrinho
+     * - Pagamento expira ou é cancelado
+     */
+    resetarInterface() {
+        this.limparVerificacoes();
+        this._cacheStatus = null;
+
+        const loading = Utils.safeGetElement('pix-loading');
+        const qrcode = Utils.safeGetElement('qrcode-container');
+        const btn = Utils.safeGetElement('generate-pix-btn');
+
+        if (loading) loading.classList.add('hidden');
+        if (qrcode) qrcode.classList.add('hidden'); // Esconde o QR Code
+
+        if (btn) {
+            btn.disabled = false;
+            btn.innerHTML = `<span class="material-symbols-outlined align-middle mr-2">qr_code</span> Gerar QR Code PIX`;
+            btn.classList.remove('bg-green-600');
+            btn.classList.add('bg-primary');
+        }
+
+        // Pequeno delay para evitar race conditions com outros processos
+        setTimeout(() => {
+            state.isPaymentConfirmed = false;
+            state.isWhatsAppSent = false;
+            state.currentPaymentId = null;
+        }, 1000);
+    },
+
+    /**
+     * ✅ NOVO - Cancela o PIX quando o usuário muda para dinheiro.
+     * Não mostra aviso, apenas fecha silenciosamente o QR Code.
+     */
+    cancelarPorTrocaMetodo() {
+        if (!state.currentPaymentId && !this._isVerificando) return; // Nada a cancelar
+        console.log('💳 Usuário trocou para dinheiro → QR Code fechado');
+        this.limparVerificacoes();
+        this._cacheStatus = null;
+
+        const qrcode = Utils.safeGetElement('qrcode-container');
+        const btn = Utils.safeGetElement('generate-pix-btn');
+        const loading = Utils.safeGetElement('pix-loading');
+
+        if (qrcode) qrcode.classList.add('hidden');
+        if (loading) loading.classList.add('hidden');
+        if (btn) {
+            btn.disabled = false;
+            btn.innerHTML = `<span class="material-symbols-outlined align-middle mr-2">qr_code</span> Gerar QR Code PIX`;
+            btn.classList.remove('bg-green-600');
+            btn.classList.add('bg-primary');
+        }
+
+        // Reseta apenas o ID do pagamento (não marca como confirmado)
+        state.currentPaymentId = null;
+        state.isPixProcessing = false;
+    },
+
+    /**
+     * ✅ NOVO - Cancela o PIX quando o carrinho é alterado.
+     * Notifica o usuário que precisará gerar um novo QR Code.
+     */
+    cancelarPorMudancaCarrinho() {
+        if (!state.currentPaymentId && !this._isVerificando) return; // Nada a cancelar
+        console.log('🛒 Carrinho alterado → QR Code cancelado');
+        this.limparVerificacoes();
+        this._cacheStatus = null;
+
+        const qrcode = Utils.safeGetElement('qrcode-container');
+        const btn = Utils.safeGetElement('generate-pix-btn');
+        const loading = Utils.safeGetElement('pix-loading');
+
+        if (qrcode) qrcode.classList.add('hidden');
+        if (loading) loading.classList.add('hidden');
+        if (btn) {
+            btn.disabled = false;
+            btn.innerHTML = `<span class="material-symbols-outlined align-middle mr-2">qr_code</span> Gerar QR Code PIX`;
+            btn.classList.remove('bg-green-600');
+            btn.classList.add('bg-primary');
+        }
+
+        state.currentPaymentId = null;
+        state.isPixProcessing = false;
+
+        // Avisa o usuário se ele estava no passo de pagamento com PIX
+        if (checkoutStep === 2 && selectedPaymentMethod === 'pix') {
+            mostrarMensagem('Carrinho alterado! Gere um novo QR Code PIX.', 'error');
+        }
+    },
+
+    /**
+     * Atualiza os valores (subtotal, taxa, total) no resumo do PIX.
+     */
+    atualizarResumo() {
+        const valores = CarrinhoManager.calcularTotais();
+        const subtotal = Utils.safeGetElement('pix-subtotal');
+        const taxa = Utils.safeGetElement('pix-taxa');
+        const total = Utils.safeGetElement('pix-total');
+
+        if (subtotal) subtotal.textContent = Utils.formatarPreco(valores.subtotal);
+        if (taxa) taxa.textContent = Utils.formatarPreco(valores.taxaEntrega);
+        if (total) total.textContent = Utils.formatarPreco(valores.total);
+    },
+
+    /**
+     * Consulta o status do pagamento na API.
+     * Usa cache para evitar requisições desnecessárias em menos de 5 segundos.
+     * Retorna: objeto com status ou null em caso de erro/timeout.
+     */
+    async verificarStatusAgora() {
+        if (!state.currentPaymentId || state.isPaymentConfirmed) return null;
+
+        // Verifica cache para não sobrecarregar a API
+        if (this._cacheStatus && (Date.now() - this._ultimaVerificacao) < this._cacheExpiry) {
+            console.log('📦 Status do cache ainda válido');
+            return this._cacheStatus;
+        }
+
+        const controller = new AbortController();
+        const timeoutId = setTimeout(() => controller.abort(), 1500);
+
+        try {
+            const response = await fetch(
+                `${API_BASE}/.netlify/functions/pedido-status?id=${state.currentPaymentId}&t=${Date.now()}`,
+                { signal: controller.signal }
+            );
+
+            clearTimeout(timeoutId);
+            if (!response.ok) throw new Error(`HTTP ${response.status}`);
+
+            const data = await response.json();
+            this._cacheStatus = data;
+            this._ultimaVerificacao = Date.now();
+            return data;
+        } catch (error) {
+            clearTimeout(timeoutId);
+            console.log('⚠️ Erro na verificação:', error.message);
+            return null;
+        }
+    },
+
+    /**
+     * Processa a resposta de status recebida da API.
+     * - 'approved' → confirma pagamento e abre WhatsApp
+     * - 'rejected'/'cancelled'/'expired' → reseta interface
+     * - outros → continua verificando
+     * 
+     * Retorna: true se o fluxo terminou, false se deve continuar.
+     */
+    async processarStatus(data) {
+        if (!data) return false;
+
+        console.log('📊 Status do pagamento:', data.status);
+
+        if (data.status === 'approved') {
+            if (state.isPaymentConfirmed) return true; // Já processado antes
+
+            this.limparVerificacoes();
+            state.isPaymentConfirmed = true;
+            PedidoRecovery.limparPedidoPendente();
+
+            console.log('🎉 PAGAMENTO APROVADO!');
+            try {
+                const valores = CarrinhoManager.calcularTotais();
+                await registrarVendaNoRelatorio(valores.total);
+                await diminuirEstoqueAposPagamento();
+                WhatsAppManager.mostrarNotificacaoModal();
+            } catch (err) {
+                console.error('Erro pós-confirmação:', err);
+                WhatsAppManager.mostrarNotificacaoModal(); // Mostra mesmo com erro secundário
+            }
+            return true;
+        }
+
+        if (['rejected', 'cancelled', 'expired'].includes(data.status)) {
+            this.limparVerificacoes();
+            alert('❌ Pagamento não aprovado. Gere um novo PIX.');
+            this.resetarInterface();
+            return true;
+        }
+
+        return false; // Status 'pending' → continua verificando
+    },
+
+    /**
+     * Gera um novo PIX:
+     * 1. Valida dados do cliente
+     * 2. Chama a Netlify Function que cria o pagamento
+     * 3. Exibe o QR Code retornado
+     * 4. Inicia a verificação periódica do status
+     */
+    async gerar() {
+        if (!Utils.podeProcessarPagamento()) {
+            alert('⚠️ Aguarde um momento antes de gerar novo PIX...');
+            return;
+        }
+
+        this.limparVerificacoes();
+        this._cacheStatus = null;
+        state.isPixProcessing = true;
+        state.lastPaymentTime = Date.now();
+
+        try {
+            // Coleta dados do formulário
+            const nomeInput = Utils.safeGetElement('nomeCliente');
+            const telefoneInput = Utils.safeGetElement('celularCliente');
+            const nome = nomeInput ? nomeInput.value.trim() : '';
+            const telefone = telefoneInput ? telefoneInput.value : '';
+            const telefoneLimpo = Utils.limparTelefone(telefone);
+
+            // Validações
+            if (!nome || nome.length < 3) throw new Error('Informe seu nome completo (mínimo 3 caracteres)');
+            if (telefoneLimpo.length < 10) throw new Error('Informe um telefone válido com DDD');
+            if (carrinho.length === 0) throw new Error('Seu carrinho está vazio');
+
+            const valores = CarrinhoManager.calcularTotais();
+
+            // Atualiza a UI para estado "gerando"
+            const loading = Utils.safeGetElement('pix-loading');
+            const btn = Utils.safeGetElement('generate-pix-btn');
+            const qrcodeContainer = Utils.safeGetElement('qrcode-container');
+
+            if (loading) loading.classList.remove('hidden');
+            if (qrcodeContainer) qrcodeContainer.classList.add('hidden');
+            if (btn) {
+                btn.disabled = true;
+                btn.innerHTML = `<span class="material-symbols-outlined animate-spin mr-2">refresh</span> Gerando PIX...`;
+            }
+
+            state.pedidoAtual = Utils.gerarIdPedido();
+
+            // Chama a API para criar o PIX
+            const controller = new AbortController();
+            const timeoutId = setTimeout(() => controller.abort(), CONFIG.TIMEOUT_PIX);
+
+            const response = await fetch(`${API_BASE}/.netlify/functions/criar-pix`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+                body: JSON.stringify({
+                    nome,
+                    telefone: telefoneLimpo,
+                    total: valores.total.toFixed(2),
+                    pedidoId: state.pedidoAtual,
+                    timestamp: new Date().toISOString()
+                }),
+                signal: controller.signal
+            });
+
+            clearTimeout(timeoutId);
+            if (!response.ok) throw new Error(`Erro do servidor: HTTP ${response.status}`);
+
+            const data = await response.json();
+            if (!data.success) throw new Error(data.error || 'Falha ao criar PIX no servidor');
+            if (!data.paymentId || !data.qr_code) throw new Error('Resposta inválida do servidor');
+
+            // Salva o ID do pagamento e registra como pendente para recuperação
+            state.currentPaymentId = data.paymentId;
+            PedidoRecovery.salvarPedidoPendente(data.paymentId);
+
+            // Exibe o QR Code
+            if (loading) loading.classList.add('hidden');
+            if (qrcodeContainer) qrcodeContainer.classList.remove('hidden');
+
+            const qrcodeImage = Utils.safeGetElement('qrcode-image');
+            const pixCopiaCola = Utils.safeGetElement('pix-copia-cola');
+
+            if (qrcodeImage && data.qr_code_base64) {
+                qrcodeImage.innerHTML = `<img src="data:image/png;base64,${data.qr_code_base64}" alt="QR Code PIX" style="width: 200px; height: 200px; margin: 0 auto; border-radius: 8px;">`;
+            }
+            if (pixCopiaCola && data.qr_code) pixCopiaCola.value = data.qr_code;
+
+            this.atualizarResumo();
+
+            if (btn) {
+                btn.innerHTML = `<span class="material-symbols-outlined align-middle mr-2">qr_code</span> PIX Gerado!`;
+                btn.classList.add('bg-green-600');
+                btn.classList.remove('bg-primary');
+            }
+
+            // Inicia a verificação periódica do pagamento
+            this.iniciarVerificacao();
+
+        } catch (error) {
+            console.error('❌ Erro ao gerar PIX:', error);
+            let msg = error.message || 'Erro desconhecido';
+            if (error.name === 'AbortError') msg = 'Tempo limite excedido. Verifique sua conexão.';
+            else if (error.message.includes('Failed to fetch')) msg = 'Erro de conexão com o servidor';
+            alert(`❌ ${msg}`);
+            this.resetarInterface();
+        } finally {
+            state.isPixProcessing = false;
+        }
+    },
+
+    /**
+     * Inicia o loop de verificação periódica do pagamento.
+     * Adapta o intervalo conforme erros consecutivos (backoff exponencial).
+     * Para automaticamente após MAX_TENTATIVAS tentativas.
+     */
+    iniciarVerificacao() {
+        if (this._isVerificando) {
+            console.log('⚠️ Verificação já em andamento');
+            return;
+        }
+
+        this.limparVerificacoes();
+        this._isVerificando = true;
+
+        let tentativas = 0;
+        let errosConsecutivos = 0;
+
+        // Intervalo base: menor em mobile (conexão pode ser mais lenta)
+        const isMobile = /iPhone|iPad|iPod|Android/i.test(navigator.userAgent);
+        const INTERVALO_BASE = isMobile ? 1500 : 2000;
+        let intervaloAtual = INTERVALO_BASE;
+
+        console.log('🔍 Iniciando verificação de pagamento PIX...');
+
+        const executarVerificacao = async () => {
+            // Para de verificar se o pagamento foi confirmado ou cancelado
+            if (!state.currentPaymentId || state.isPaymentConfirmed || !this._isVerificando) {
+                this.limparVerificacoes();
+                return;
+            }
+
+            tentativas++;
+
+            // Expirou o número máximo de tentativas
+            if (tentativas > CONFIG.MAX_TENTATIVAS) {
+                this.limparVerificacoes();
+                alert('⏰ O tempo do PIX expirou. Por favor, gere um novo QR Code.');
+                this.resetarInterface();
+                return;
+            }
+
+            try {
+                const data = await this.verificarStatusAgora();
+
+                // processarStatus retorna true se o fluxo terminou (aprovado, cancelado, etc.)
+                if (await this.processarStatus(data)) return;
+
+                errosConsecutivos = 0;
+                intervaloAtual = INTERVALO_BASE; // Volta ao intervalo normal após sucesso
+
+            } catch (error) {
+                console.log('⚠️ Erro na verificação:', error.message);
+                errosConsecutivos++;
+
+                // Backoff: aumenta o intervalo em caso de erros repetidos (max 5s)
+                if (errosConsecutivos > 2) {
+                    intervaloAtual = Math.min(intervaloAtual * 1.5, 5000);
+                }
+            }
+
+            // Agenda a próxima verificação se ainda estiver ativo
+            if (!state.isPaymentConfirmed && state.currentPaymentId && this._isVerificando) {
+                state.paymentCheckInterval = setTimeout(executarVerificacao, intervaloAtual);
+            } else {
+                this._isVerificando = false;
+            }
+        };
+
+        // Primeira verificação imediata
+        executarVerificacao();
+    },
+
+    /**
+     * Verificação instantânea chamada quando o app volta ao foreground.
+     * Para qualquer verificação em andamento e inicia uma nova imediatamente.
+     */
+    async verificarInstantaneo() {
+        if (!state.currentPaymentId || state.isPaymentConfirmed || !this._isVerificando) return;
+
+        console.log('🚀 Verificação instantânea (app voltou ao foreground)');
+
+        if (state.paymentCheckInterval) {
+            clearTimeout(state.paymentCheckInterval);
+            state.paymentCheckInterval = null;
+        }
+
+        // Invalida o cache para forçar uma nova consulta
+        this._cacheStatus = null;
+        const data = await this.verificarStatusAgora();
+
+        if (await this.processarStatus(data)) return;
+
+        // Reinicia a verificação normal
+        this._isVerificando = false;
+        this.iniciarVerificacao();
+    },
+
+    /**
+     * Copia o código PIX (copia e cola) para a área de transferência.
+     * Usa a API moderna (navigator.clipboard) com fallback para execCommand.
+     */
+    copiarCodigo() {
+        const codigo = Utils.safeGetElement('pix-copia-cola');
+        if (!codigo || !codigo.value) {
+            alert('❌ Nenhum código PIX disponível para copiar');
+            return;
+        }
+
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+            navigator.clipboard.writeText(codigo.value)
+                .then(() => alert('✅ Código PIX copiado com sucesso!'))
+                .catch(() => this.copiarFallback(codigo));
+        } else {
+            this.copiarFallback(codigo);
+        }
+    },
+
+    /**
+     * Fallback para copiar texto usando execCommand (suporte a navegadores antigos).
+     */
+    copiarFallback(elemento) {
+        elemento.select();
+        elemento.setSelectionRange(0, 99999);
+        try {
+            document.execCommand('copy');
+            alert('✅ Código PIX copiado!');
+        } catch (err) {
+            alert('❌ Não foi possível copiar. Selecione e copie manualmente.');
+        }
+    }
+};
+
+
+// =============================================
+// VISIBILITY API
+// Detecta quando o usuário volta para a aba/app
+// e dispara uma verificação instantânea do PIX
+// =============================================
+(function initVisibilityAPI() {
+    let listenerAdded = false;
+    let ultimoRetorno = 0;
+
+    async function handleVisibilityChange() {
+        if (document.visibilityState === 'visible') {
+            const agora = Date.now();
+
+            // Evita múltiplas chamadas muito próximas (menos de 1 segundo)
+            if (agora - ultimoRetorno < 1000) return;
+            ultimoRetorno = agora;
+
+            console.log('👁️ App voltou ao foco → verificando pagamento...');
+            if (state.currentPaymentId && !state.isPaymentConfirmed) {
+                await PixManager.verificarInstantaneo();
+            }
+        }
+    }
+
+    // window.focus como fallback para alguns navegadores mobile
+    function handleFocus() {
+        if (document.visibilityState === 'visible') handleVisibilityChange();
+    }
+
+    if (!listenerAdded) {
+        document.addEventListener('visibilitychange', handleVisibilityChange);
+        window.addEventListener('focus', handleFocus);
+        listenerAdded = true;
+        console.log('✅ Visibility API inicializada');
+    }
+})();
+
+
+// =============================================
+// PATCH DO FETCH PARA REQUISIÇÕES PIX
+// Garante que as consultas de status nunca usem
+// cache e tenham timeout reduzido quando visível
+// =============================================
+(function patchFetchForPix() {
+    const originalFetch = window.fetch;
+    window.fetch = function(url, options = {}) {
+        if (url.includes('/pedido-status') && document.visibilityState === 'visible') {
+            options.signal = options.signal || AbortSignal.timeout(1500);
+            options.cache = 'no-store';
+            options.headers = {
+                ...options.headers,
+                'Cache-Control': 'no-cache',
+                'Pragma': 'no-cache'
+            };
+        }
+        return originalFetch.call(this, url, options);
+    };
+    console.log('✅ Fetch patch para PIX aplicado');
+})();
+
+
+// =============================================
+// WHATSAPP MANAGER
+// Gerencia a confirmação final do pedido via WhatsApp
+// e os modais de sucesso para PIX e Dinheiro
+// =============================================
+const WhatsAppManager = {
+
+    /**
+     * Exibe o modal de pagamento aprovado (PIX).
+     * Esconde o conteúdo do carrinho e mostra o modal de confirmação.
+     */
+    mostrarNotificacaoModal() {
+        const valores = CarrinhoManager.calcularTotais();
+        const paymentContent = Utils.safeGetElement('payment-content');
+        const cartContent = Utils.safeGetElement('cart-content');
+        const cartFooter = Utils.safeGetElement('cart-footer');
+
+        if (paymentContent) paymentContent.classList.add('hidden');
+        if (cartContent) cartContent.classList.add('hidden');
+        if (cartFooter) cartFooter.classList.add('hidden');
+
+        this.criarModalNotificacao(valores);
+    },
+
+    /**
+     * Cria e injeta o modal de notificação PIX no DOM.
+     * Exibe resumo do pedido e botão para abrir WhatsApp.
+     */
+    criarModalNotificacao(valores) {
+        const modalExistente = document.getElementById('whatsapp-modal-notificacao');
+        if (modalExistente) modalExistente.remove();
+
+        const modal = document.createElement('div');
+        modal.id = 'whatsapp-modal-notificacao';
+        modal.className = 'fixed inset-0 z-[100] flex items-center justify-center p-4';
+        modal.innerHTML = `
+            <div class="absolute inset-0 bg-black/70 backdrop-blur-sm animate-fade-in"></div>
+            <div class="relative bg-white rounded-2xl shadow-2xl w-full max-w-md overflow-hidden animate-slide-up">
+                <div class="bg-gradient-to-r from-green-500 to-green-600 p-6 text-center">
+                    <div class="bg-white/20 rounded-full p-4 inline-block mb-3 animate-pulse-slow">
+                        <span class="material-symbols-outlined text-5xl text-white">check_circle</span>
+                    </div>
+                    <h2 class="text-2xl font-bold text-white mb-1">Pagamento Aprovado!</h2>
+                    <p class="text-green-100 text-sm">Seu pedido foi confirmado com sucesso</p>
+                </div>
+                <div class="p-6">
+                    <div class="bg-gray-50 rounded-xl p-4 mb-5 border border-gray-200">
+                        <div class="flex justify-between items-center mb-3 pb-3 border-b border-gray-200">
+                            <span class="text-gray-600 text-sm">Nº do Pedido</span>
+                            <span class="font-mono font-bold text-primary text-lg">${state.pedidoAtual}</span>
+                        </div>
+                        <div class="space-y-2 mb-3 max-h-32 overflow-y-auto custom-scrollbar">
+                            ${valores.itens.map(item => `
+                                <div class="flex justify-between text-sm">
+                                    <span class="text-gray-700">${item.quantidade}x ${item.nome}</span>
+                                    <span class="font-medium">${Utils.formatarPreco(item.preco * item.quantidade)}</span>
+                                </div>
+                            `).join('')}
+                        </div>
+                        <div class="flex justify-between items-center pt-3 border-t-2 border-green-200">
+                            <span class="font-bold text-gray-800">Total Pago</span>
+                            <span class="font-bold text-green-600 text-xl">${Utils.formatarPreco(valores.total)}</span>
+                        </div>
+                    </div>
+                    <div class="bg-yellow-50 border-l-4 border-yellow-400 p-4 mb-5 rounded-r-lg">
+                        <div class="flex items-start gap-3">
+                            <span class="material-symbols-outlined text-yellow-600 text-2xl">info</span>
+                            <div>
+                                <p class="font-semibold text-yellow-800 mb-1">Atenção!</p>
+                                <p class="text-yellow-700 text-sm">Envie o pedido pelo WhatsApp para confirmar sua compra com o mercado.</p>
+                            </div>
+                        </div>
+                    </div>
+                    <button onclick="WhatsAppManager.abrirWhatsApp()" id="btn-abrir-whatsapp"
+                        class="w-full bg-green-600 hover:bg-green-700 text-white font-bold py-4 px-6 rounded-xl flex items-center justify-center gap-3 transition-all duration-200 shadow-lg hover:shadow-xl transform hover:-translate-y-1 active:translate-y-0 mb-3">
+                        <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6" fill="currentColor" viewBox="0 0 24 24">
+                            <path d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51-.173-.008-.371-.012-.57-.012-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.096 3.2 5.077 4.487.709.306 1.262.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347m-5.421 7.403h-.004a9.87 9.87 0 0 1-5.031-1.378l-.361-.214-3.76.982.998-3.675-.236-.374a9.86 9.86 0 0 1-1.51-5.26c.001-5.45 4.436-9.884 9.888-9.884 2.64 0 5.122 1.03 6.988 2.898a9.825 9.825 0 0 1 2.9 6.994c-.004 5.45-4.438 9.88-9.888 9.88m8.413-18.297A11.815 11.815 0 0 0 12.05 0C5.495 0 .16 5.333.157 11.892c0 2.096.547 4.142 1.588 5.945L.057 24l6.305-1.654a11.882 11.882 0 0 0 5.683 1.448h.005c6.554 0 11.89-5.333 11.893-11.893 0-3.18-1.24-6.162-3.495-8.411"/>
+                        </svg>
+                        <span>Abrir WhatsApp Agora</span>
+                    </button>
+                    <button onclick="WhatsAppManager.reenviarWhatsApp()" id="btn-reenviar"
+                        class="hidden w-full bg-gray-200 hover:bg-gray-300 text-gray-700 font-medium py-3 px-6 rounded-xl flex items-center justify-center gap-2 transition-colors">
+                        <span class="material-symbols-outlined text-lg">refresh</span><span>Reenviar para WhatsApp</span>
+                    </button>
+                    <p class="text-center text-xs text-gray-500 mt-4" id="modal-status">Clique no botão acima para abrir o WhatsApp</p>
+                </div>
+            </div>
+        `;
+        document.body.appendChild(modal);
+        document.body.style.overflow = 'hidden';
+    },
+
+    /**
+     * Monta a mensagem do pedido PIX e abre o WhatsApp.
+     * Em mobile usa deep link (whatsapp://), em desktop usa Web WhatsApp.
+     */
+    abrirWhatsApp() {
+        const btn = document.getElementById('btn-abrir-whatsapp');
+        const btnReenviar = document.getElementById('btn-reenviar');
+        const status = document.getElementById('modal-status');
+
+        if (btn) {
+            btn.innerHTML = `<div class="animate-spin rounded-full h-5 w-5 border-2 border-white border-t-transparent"></div><span>Abrindo WhatsApp...</span>`;
+            btn.disabled = true;
+        }
+
+        try {
+            const valores = CarrinhoManager.calcularTotais();
+            const nome = document.getElementById('nomeCliente')?.value.trim() || 'Cliente';
+            const telefone = document.getElementById('celularCliente')?.value || 'Não informado';
+            const endereco = document.getElementById('enderecoCliente')?.value || 'Não informado';
+            const numero = document.getElementById('numeroCasa')?.value || '';
+            const complemento = document.getElementById('complemento')?.value || '';
+
+            let msg = `🛒 *PEDIDO CONFIRMADO - MERCADO FRESH* 🛒\n\n`;
+            msg += `*Nº PEDIDO:* ${state.pedidoAtual}\n`;
+            msg += `*STATUS:* ✅ PAGO VIA PIX\n`;
+            msg += `*DATA:* ${new Date().toLocaleString('pt-BR')}\n\n`;
+            msg += `*CLIENTE:*\n• Nome: ${nome}\n• Celular: ${telefone}\n• Endereço: ${endereco}${numero ? ', ' + numero : ''}\n${complemento ? '• Compl: ' + complemento + '\n' : ''}\n`;
+            msg += `*ITENS:*\n━━━━━━━━━━━━━━━━━━\n`;
+            valores.itens.forEach(item => {
+                msg += `✅ ${item.quantidade}x ${item.nome}\n   ${Utils.formatarPreco(item.preco * item.quantidade)}\n`;
+            });
+            msg += `━━━━━━━━━━━━━━━━━━\n\n`;
+            msg += `*VALORES:*\nSubtotal: ${Utils.formatarPreco(valores.subtotal)}\nEntrega: ${Utils.formatarPreco(valores.taxaEntrega)}\n*TOTAL: ${Utils.formatarPreco(valores.total)}* ✅\n\n`;
+            if (state.currentPaymentId) msg += `*PAGAMENTO:*\n• ID: ${state.currentPaymentId}\n\n`;
+            msg += `⏰ *ENTREGA: 25-40 MIN*\n💬 *Aguardando confirmação do mercado*`;
+
+            const mensagemCodificada = encodeURIComponent(msg);
+            const isMobile = /iPhone|iPad|iPod|Android/i.test(navigator.userAgent);
+            state.isWhatsAppSent = true;
+
+            if (isMobile) {
+                window.location.href = `whatsapp://send?phone=${CONFIG.WHATSAPP_NUMBER}&text=${mensagemCodificada}`;
+                setTimeout(() => {
+                    if (/Android/i.test(navigator.userAgent)) {
+                        window.location.href = `intent://send?phone=${CONFIG.WHATSAPP_NUMBER}&text=${mensagemCodificada}#Intent;scheme=whatsapp;package=com.whatsapp;end`;
+                    }
+                }, 300);
+            } else {
+                window.open(`https://web.whatsapp.com/send?phone=${CONFIG.WHATSAPP_NUMBER}&text=${mensagemCodificada}`, '_blank');
+            }
+
+            setTimeout(() => {
+                if (btn) {
+                    btn.innerHTML = `<span class="material-symbols-outlined">check</span><span>WhatsApp Aberto!</span>`;
+                    btn.classList.remove('bg-green-600', 'hover:bg-green-700');
+                    btn.classList.add('bg-blue-600', 'hover:bg-blue-700');
+                    btn.disabled = false;
+                }
+                if (btnReenviar) btnReenviar.classList.remove('hidden');
+                if (status) status.innerHTML = `<span class="text-green-600 font-medium">✓ WhatsApp aberto!</span><br><span class="text-gray-500">Se não abriu, clique em "Reenviar"</span>`;
+                PedidoRecovery.limparPedidoPendente();
+                setTimeout(() => { this.fecharModal(); CarrinhoManager.limpar(); this.mostrarTelaSucesso(); }, 2000);
+            }, 1500);
+
+        } catch (error) {
+            console.error('❌ Erro ao abrir WhatsApp:', error);
+            if (btn) { btn.innerHTML = `<span class="material-symbols-outlined">error</span><span>Erro ao abrir</span>`; btn.disabled = false; }
+            if (status) status.textContent = 'Erro ao abrir WhatsApp. Tente novamente.';
+        }
+    },
+
+    /**
+     * Reativa o botão principal do WhatsApp após tentativa falha.
+     */
+    reenviarWhatsApp() {
+        const btn = document.getElementById('btn-abrir-whatsapp');
+        if (btn) {
+            btn.disabled = false;
+            btn.innerHTML = `<svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6" fill="currentColor" viewBox="0 0 24 24"><path d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51-.173-.008-.371-.012-.57-.012-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.096 3.2 5.077 4.487.709.306 1.262.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347m-5.421 7.403h-.004a9.87 9.87 0 0 1-5.031-1.378l-.361-.214-3.76.982.998-3.675-.236-.374a9.86 9.86 0 0 1-1.51-5.26c.001-5.45 4.436-9.884 9.888-9.884 2.64 0 5.122 1.03 6.988 2.898a9.825 9.825 0 0 1 2.9 6.994c-.004 5.45-4.438 9.88-9.888 9.88m8.413-18.297A11.815 11.815 0 0 0 12.05 0C5.495 0 .16 5.333.157 11.892c0 2.096.547 4.142 1.588 5.945L.057 24l6.305-1.654a11.882 11.882 0 0 0 5.683 1.448h.005c6.554 0 11.89-5.333 11.893-11.893 0-3.18-1.24-6.162-3.495-8.411"/></svg><span>Abrir WhatsApp Agora</span>`;
+            btn.classList.remove('bg-blue-600', 'hover:bg-blue-700');
+            btn.classList.add('bg-green-600', 'hover:bg-green-700');
+        }
+        this.abrirWhatsApp();
+    },
+
+    /**
+     * Remove o modal de notificação do DOM.
+     */
+    fecharModal() {
+        const modal = document.getElementById('whatsapp-modal-notificacao');
+        if (modal) { modal.remove(); document.body.style.overflow = ''; }
+    },
+
+    /**
+     * Exibe a tela de sucesso final dentro da sidebar do carrinho (após PIX).
+     */
+    mostrarTelaSucesso() {
+        const confirmationContent = Utils.safeGetElement('confirmation-content');
+        if (confirmationContent) {
+            confirmationContent.classList.remove('hidden');
+            confirmationContent.innerHTML = `
+                <div class="flex flex-col items-center justify-center h-full text-center p-6 animate-fade-in">
+                    <div class="bg-green-100 text-green-600 rounded-full p-6 mb-4">
+                        <span class="material-symbols-outlined text-5xl">check_circle</span>
+                    </div>
+                    <h2 class="text-2xl font-bold text-green-700 mb-2">Pedido Enviado!</h2>
+                    <p class="text-gray-600 mb-6">Obrigado pela sua compra 🛍️</p>
+                    <button onclick="toggleCarrinho(); location.reload();" class="bg-primary text-white px-8 py-3 rounded-lg font-semibold hover:bg-primary/90 transition-colors shadow-lg">
+                        Fazer Novo Pedido
+                    </button>
+                </div>
+            `;
+        }
+    },
+
+    /**
+     * Exibe o modal de confirmação para pedidos pagos em dinheiro.
+     * Gerado ANTES de abrir o WhatsApp, para o cliente ver o resumo.
+     */
+    mostrarConfirmacaoDinheiro() {
+        const valores = Utils.calcularTotalPedidoComTaxa();
+        const pedidoId = Utils.gerarIdPedido();
+
+        // Esconde o conteúdo do carrinho
+        const paymentContent = Utils.safeGetElement('payment-content');
+        const cartContent = Utils.safeGetElement('cart-content');
+        const cartFooter = Utils.safeGetElement('cart-footer');
+        if (paymentContent) paymentContent.classList.add('hidden');
+        if (cartContent) cartContent.classList.add('hidden');
+        if (cartFooter) cartFooter.classList.add('hidden');
+
+        const modal = document.createElement('div');
+        modal.id = 'dinheiro-modal-confirmacao';
+        modal.className = 'fixed inset-0 z-[100] flex items-center justify-center p-4';
+        modal.innerHTML = `
+            <div class="absolute inset-0 bg-black/70 backdrop-blur-sm animate-fade-in"></div>
+            <div class="relative bg-white rounded-2xl shadow-2xl w-full max-w-md overflow-hidden animate-slide-up">
+                <div class="bg-gradient-to-r from-green-500 to-green-600 p-6 text-center">
+                    <div class="bg-white/20 rounded-full p-4 inline-block mb-3 animate-pulse-slow">
+                        <span class="material-symbols-outlined text-5xl text-white">check_circle</span>
+                    </div>
+                    <h2 class="text-2xl font-bold text-white mb-1">Pedido Confirmado!</h2>
+                    <p class="text-green-100 text-sm">Seu pedido foi registrado com sucesso</p>
+                </div>
+                <div class="p-6">
+                    <div class="bg-gray-50 rounded-xl p-4 mb-5 border border-gray-200">
+                        <div class="flex justify-between items-center mb-3 pb-3 border-b border-gray-200">
+                            <span class="text-gray-600 text-sm">Nº do Pedido</span>
+                            <span class="font-mono font-bold text-primary text-lg">${pedidoId}</span>
+                        </div>
+                        <div class="space-y-1 mb-3 max-h-32 overflow-y-auto custom-scrollbar">
+                            ${carrinho.map(item => `
+                                <div class="flex justify-between text-sm">
+                                    <span class="text-gray-700">${item.quantidade}x ${item.nome}</span>
+                                    <span class="font-medium">${Utils.formatarPreco(item.preco * item.quantidade)}</span>
+                                </div>`).join('')}
+                        </div>
+                        <div class="flex justify-between items-center pt-3 border-t-2 border-green-200">
+                            <span class="font-bold text-gray-800">Total a Pagar</span>
+                            <span class="font-bold text-green-600 text-xl">${Utils.formatarPreco(valores.total)}</span>
+                        </div>
+                    </div>
+                    <div class="bg-yellow-50 border-l-4 border-yellow-400 p-4 mb-5 rounded-r-lg">
+                        <div class="flex items-start gap-3">
+                            <span class="material-symbols-outlined text-yellow-600 text-2xl">payments</span>
+                            <div>
+                                <p class="font-semibold text-yellow-800 mb-1">Pagamento na Entrega!</p>
+                                <p class="text-yellow-700 text-sm">Tenha o valor exato. O entregador não levará maquininha.</p>
+                                ${precisaDeTroco ? `<p class="text-yellow-800 text-sm mt-2 font-medium">💰 Troco para: R$ ${document.getElementById('valor-troco')?.value || 'Não informado'}</p>` : ''}
+                            </div>
+                        </div>
+                    </div>
+                    <button onclick="WhatsAppManager.enviarWhatsAppDinheiro('${pedidoId}')" id="btn-whatsapp-dinheiro"
+                        class="w-full bg-green-600 hover:bg-green-700 text-white font-bold py-4 px-6 rounded-xl flex items-center justify-center gap-3 transition-all duration-200 shadow-lg hover:shadow-xl transform hover:-translate-y-1 active:translate-y-0 mb-3">
+                        <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6" fill="currentColor" viewBox="0 0 24 24"><path d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51-.173-.008-.371-.012-.57-.012-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.096 3.2 5.077 4.487.709.306 1.262.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347m-5.421 7.403h-.004a9.87 9.87 0 0 1-5.031-1.378l-.361-.214-3.76.982.998-3.675-.236-.374a9.86 9.86 0 0 1-1.51-5.26c.001-5.45 4.436-9.884 9.888-9.884 2.64 0 5.122 1.03 6.988 2.898a9.825 9.825 0 0 1 2.9 6.994c-.004 5.45-4.438 9.88-9.888 9.88m8.413-18.297A11.815 11.815 0 0 0 12.05 0C5.495 0 .16 5.333.157 11.892c0 2.096.547 4.142 1.588 5.945L.057 24l6.305-1.654a11.882 11.882 0 0 0 5.683 1.448h.005c6.554 0 11.89-5.333 11.893-11.893 0-3.18-1.24-6.162-3.495-8.411"/></svg>
+                        <span>Enviar Pedido pelo WhatsApp</span>
+                    </button>
+                    <p class="text-center text-xs text-gray-500 mt-4" id="modal-status-dinheiro">Clique no botão acima para confirmar seu pedido</p>
+                </div>
+            </div>
+        `;
+        document.body.appendChild(modal);
+        document.body.style.overflow = 'hidden';
+        state.pedidoAtual = pedidoId;
+    },
+
+    /**
+     * Envia a mensagem do pedido em dinheiro via WhatsApp.
+     * Registra a venda no relatório e abre o app de mensagens.
+     */
+    async enviarWhatsAppDinheiro(pedidoId) {
+        const btn = document.getElementById('btn-whatsapp-dinheiro');
+        const status = document.getElementById('modal-status-dinheiro');
+        if (btn) {
+            btn.innerHTML = `<div class="animate-spin rounded-full h-5 w-5 border-2 border-white border-t-transparent"></div><span>Abrindo WhatsApp...</span>`;
+            btn.disabled = true;
+        }
+
+        try {
+            const valores = Utils.calcularTotalPedidoComTaxa();
+            await registrarVendaNoRelatorio(valores.total); // Registra antes de abrir WhatsApp
+
+            const nome = document.getElementById('nomeCliente')?.value.trim() || 'Cliente';
+            const telefone = document.getElementById('celularCliente')?.value || 'Não informado';
+            const endereco = document.getElementById('enderecoCliente')?.value || 'Não informado';
+            const numero = document.getElementById('numeroCasa')?.value || '';
+            const complemento = document.getElementById('complemento')?.value || '';
+            const valorTroco = document.getElementById('valor-troco')?.value || '';
+
+            let msg = `🛒 *PEDIDO CONFIRMADO - MERCADO FRESH* 🛒\n\n`;
+            msg += `*Nº DO PEDIDO:* ${pedidoId}\n`;
+            msg += `*MÉTODO:* 💵 PAGAMENTO EM DINHEIRO\n`;
+            msg += `*STATUS:* ⏳ AGUARDANDO ENTREGA\n`;
+            msg += `*DATA:* ${new Date().toLocaleString('pt-BR')}\n\n`;
+            msg += `*DADOS DO CLIENTE:*\n• Nome: ${nome}\n• Celular: ${telefone}\n• Endereço: ${endereco}, ${numero}\n${complemento ? '• Complemento: ' + complemento + '\n' : ''}\n`;
+            msg += `*ITENS DO PEDIDO:*\n━━━━━━━━━━━━━━━━━━━━\n`;
+            carrinho.forEach(item => {
+                msg += `✅ ${item.quantidade}x ${item.nome}\n   ${Utils.formatarPreco(item.preco * item.quantidade)}\n`;
+            });
+            msg += `━━━━━━━━━━━━━━━━━━━━\n\n`;
+            msg += `*RESUMO DO PEDIDO:*\nSubtotal: ${Utils.formatarPreco(valores.subtotal)}\nTaxa de Entrega: ${Utils.formatarPreco(valores.taxaEntrega)}\n*TOTAL A PAGAR: ${Utils.formatarPreco(valores.total)}* 💵\n\n`;
+
+            if (precisaDeTroco && valorTroco) {
+                const valorNum = parseFloat(valorTroco.replace(',', '.'));
+                const troco = valorNum - valores.total;
+                msg += `*INFORMAÇÕES DE PAGAMENTO:*\n• Cliente pagará: R$ ${valorTroco}\n• Troco necessário: ${Utils.formatarPreco(troco)}\n\n`;
+            } else {
+                msg += `*INFORMAÇÕES DE PAGAMENTO:*\n• Cliente tem valor exato\n\n`;
+            }
+            msg += `⏰ *PREVISÃO DE ENTREGA: 25-40 MINUTOS*\n💰 *PAGAMENTO NA ENTREGA - TENHA O VALOR EM MÃOS*\n\n*AGRADECEMOS A PREFERÊNCIA!* 🛍️`;
+
+            const mensagemCodificada = encodeURIComponent(msg);
+            const isMobile = /iPhone|iPad|iPod|Android/i.test(navigator.userAgent);
+
+            if (isMobile) {
+                const urlWaMe = `https://wa.me/${CONFIG.WHATSAPP_NUMBER}?text=${mensagemCodificada}`;
+                const link = document.createElement('a');
+                link.href = urlWaMe;
+                link.target = '_blank';
+                link.rel = 'noopener noreferrer';
+                link.style.cssText = 'position:fixed;top:-100px;left:-100px;width:1px;height:1px;opacity:0;';
+                document.body.appendChild(link);
+                setTimeout(() => link.click(), 100);
+                setTimeout(() => link.parentNode?.removeChild(link), 2000);
+            } else {
+                window.open(`https://web.whatsapp.com/send?phone=${CONFIG.WHATSAPP_NUMBER}&text=${mensagemCodificada}`, '_blank');
+            }
+
+            setTimeout(() => {
+                if (btn) {
+                    btn.innerHTML = `<span class="material-symbols-outlined">check</span><span>WhatsApp Aberto!</span>`;
+                    btn.classList.remove('bg-green-600', 'hover:bg-green-700');
+                    btn.classList.add('bg-blue-600', 'hover:bg-blue-700');
+                    btn.disabled = false;
+                }
+                if (status) status.innerHTML = `<span class="text-green-600 font-medium">✓ Pedido enviado!</span><br><span class="text-gray-500">Se não abriu, verifique suas abas</span>`;
+                setTimeout(() => { this.fecharModalDinheiro(); CarrinhoManager.limpar(); this.mostrarTelaSucessoFinal(); }, 2000);
+            }, 1500);
+
+        } catch (error) {
+            console.error('❌ Erro ao enviar WhatsApp:', error);
+            if (btn) { btn.innerHTML = `<span class="material-symbols-outlined">error</span><span>Erro ao abrir</span>`; btn.disabled = false; }
+            if (status) status.textContent = 'Erro ao abrir WhatsApp. Tente novamente.';
+        }
+    },
+
+    /**
+     * Fecha o modal de confirmação de dinheiro com animação.
+     */
+    fecharModalDinheiro() {
+        const modal = document.getElementById('dinheiro-modal-confirmacao');
+        if (modal) {
+            modal.style.opacity = '0';
+            modal.style.transition = 'opacity 0.4s ease';
+            setTimeout(() => { modal.remove(); document.body.style.overflow = ''; }, 400);
+        }
+    },
+
+    /**
+     * Exibe a tela de sucesso final dentro da sidebar (após dinheiro).
+     */
+    mostrarTelaSucessoFinal() {
+        const confirmationContent = Utils.safeGetElement('confirmation-content');
+        const cartContent = Utils.safeGetElement('cart-content');
+        const cartFooter = Utils.safeGetElement('cart-footer');
+        const paymentContent = Utils.safeGetElement('payment-content');
+
+        if (cartContent) cartContent.classList.add('hidden');
+        if (cartFooter) cartFooter.classList.add('hidden');
+        if (paymentContent) paymentContent.classList.add('hidden');
+
+        if (confirmationContent) {
+            confirmationContent.classList.remove('hidden');
+            confirmationContent.innerHTML = `
+                <div class="flex flex-col items-center justify-center h-full text-center p-6 animate-fade-in">
+                    <div class="bg-green-100 text-green-600 rounded-full p-6 mb-4">
+                        <span class="material-symbols-outlined text-5xl">check_circle</span>
+                    </div>
+                    <h2 class="text-2xl font-bold text-green-700 mb-2">Pedido Enviado!</h2>
+                    <p class="text-gray-600 mb-6">Obrigado pela sua compra 🛍️</p>
+                    <button onclick="toggleCarrinho(); location.reload();" class="w-full bg-primary text-white px-6 py-3 rounded-lg font-semibold hover:bg-primary/90 transition-colors shadow-lg">
+                        Fazer Novo Pedido
+                    </button>
+                </div>
+            `;
+        }
+        const cartTitle = document.querySelector('#cart-sidebar h2');
+        if (cartTitle) cartTitle.textContent = 'Pedido Confirmado';
+    }
+};
+
+
+// =============================================
+// CARREGAMENTO E ATUALIZAÇÃO DE PRODUTOS
+// Busca os produtos do Supabase e gerencia o estoque
+// =============================================
+
+/**
+ * Carrega todos os produtos do banco de dados.
+ * Em caso de falha, usa o cache do localStorage como fallback.
+ */
+async function carregarProdutos() {
+    try {
+        atualizarStatusLoading('Carregando produtos...');
+        const { data, error } = await supabaseClient
+            .from('produtos2025')
+            .select('*')
+            .order('id', { ascending: true });
+
+        if (error) throw error;
+
+        produtos = data || [];
+        localStorage.setItem('produtos', JSON.stringify(produtos)); // Salva cache local
+        renderizarProdutos();
+
+    } catch (error) {
+        console.error('❌ Erro ao carregar produtos:', error);
+        // Fallback: usa produtos salvos no localStorage
+        produtos = JSON.parse(localStorage.getItem('produtos')) || [];
+        renderizarProdutos();
+    }
+}
+
+/**
+ * Atualiza o estoque de um produto específico no banco de dados.
+ * Inclui delay de 100ms para não sobrecarregar o Supabase.
+ */
+async function atualizarEstoqueNoSupabase(produtoId, novoEstoque) {
+    try {
+        const { error } = await supabaseClient
+            .from('produtos2025')
+            .update({ estoque: novoEstoque })
+            .eq('id', produtoId);
+        if (error) throw error;
+        await new Promise(resolve => setTimeout(resolve, 100)); // Delay anti-sobrecarga
+    } catch (error) {
+        console.error('❌ Erro ao atualizar estoque:', error);
+        // Não propaga o erro para não interromper os demais produtos
+    }
+}
+
+/**
+ * Atualiza o estoque de todos os itens do carrinho de forma serial (um por vez).
+ * Chamado após processamento de pagamentos em dinheiro.
+ */
+async function atualizarEstoqueAposCompra() {
+    for (const itemCarrinho of carrinho) {
+        const produto = produtos.find(p => p.id === itemCarrinho.id);
+        if (produto) {
+            const novoEstoque = Math.max(0, produto.estoque - itemCarrinho.quantidade);
+            produto.estoque = novoEstoque;
+            await atualizarEstoqueNoSupabase(produto.id, produto.estoque);
+        }
+    }
+    localStorage.setItem('produtos', JSON.stringify(produtos));
+}
+
+/**
+ * Diminui o estoque após confirmação do pagamento PIX.
+ * Faz uma consulta do estoque atual antes de subtrair (mais seguro).
+ * Serializado: um produto por vez para não estourar conexões.
+ */
+async function diminuirEstoqueAposPagamento() {
+    console.log('🔄 Atualizando estoque pós-pagamento PIX...');
+    if (carrinho.length === 0) return;
+
+    try {
+        for (const item of carrinho) {
+            // Consulta estoque atual (mais preciso que usar o cache local)
+            const { data: produto, error: fetchError } = await supabaseClient
+                .from('produtos2025')
+                .select('estoque')
+                .eq('id', item.id)
+                .single();
+
+            if (fetchError || !produto) continue;
+
+            const novoEstoque = Math.max(0, produto.estoque - item.quantidade);
+
+            await supabaseClient
+                .from('produtos2025')
+                .update({ estoque: novoEstoque })
+                .eq('id', item.id);
+
+            // Atualiza o cache local também
+            const produtoLocal = produtos.find(p => p.id === item.id);
+            if (produtoLocal) produtoLocal.estoque = novoEstoque;
+        }
+
+        localStorage.setItem('produtos', JSON.stringify(produtos));
+        renderizarProdutos();
+        carregarProdutosPromocao();
+    } catch (error) {
+        console.error('❌ Erro ao diminuir estoque:', error);
+    }
+}
+
+
+// =============================================
+// PRODUTOS EM PROMOÇÃO - CARROSSEL
+// Carrega produtos marcados como promoção e
+// exibe em um carrossel com auto-slide
+// =============================================
+
+/**
+ * Busca produtos em promoção com estoque disponível.
+ * Se não houver nenhum, esconde a seção de promoções.
+ */
+async function carregarProdutosPromocao() {
+    try {
+        const { data, error } = await supabaseClient
+            .from('produtos2025')
+            .select('*')
+            .eq('promocao', true)
+            .gt('estoque', 0)
+            .order('preco', { ascending: true });
+
+        if (error) throw error;
+        produtosPromocao = data || [];
+        gerenciarVisibilidadeSecaoPromocao();
+
+        if (produtosPromocao.length > 0) {
+            renderizarCarrosselPromocao();
+            if (produtosPromocao.length > 1) iniciarAutoSlide();
+        }
+    } catch (error) {
+        console.error('❌ Erro ao carregar promoções:', error);
+        produtosPromocao = [];
+        gerenciarVisibilidadeSecaoPromocao();
+    }
+}
+
+/**
+ * Exibe ou esconde completamente a seção de promoções
+ * dependendo se há produtos promocionais disponíveis.
+ */
+function gerenciarVisibilidadeSecaoPromocao() {
+    const secaoPromocao = document.getElementById('secao-promocoes');
+    if (!secaoPromocao) return;
+
+    if (produtosPromocao.length === 0) {
+        secaoPromocao.style.display = 'none';
+        secaoPromocao.style.visibility = 'hidden';
+        secaoPromocao.style.height = '0';
+        secaoPromocao.style.padding = '0';
+        secaoPromocao.style.margin = '0';
+        secaoPromocao.style.overflow = 'hidden';
+        secaoPromocao.classList.add('hidden');
+    } else {
+        secaoPromocao.style.display = 'block';
+        secaoPromocao.style.visibility = 'visible';
+        secaoPromocao.style.height = '';
+        secaoPromocao.style.padding = '';
+        secaoPromocao.style.margin = '';
+        secaoPromocao.style.overflow = '';
+        secaoPromocao.classList.remove('hidden');
+    }
+}
+
+/**
+ * Renderiza o HTML dos slides do carrossel de promoções.
+ * Configura o scroll horizontal suave e os indicadores (bolinhas).
+ */
+function renderizarCarrosselPromocao() {
+    const carousel = document.getElementById('promo-carousel');
+    const indicators = document.getElementById('carousel-indicators');
+    if (!carousel || !indicators) return;
+
+    carousel.style.scrollBehavior = 'smooth';
+    carousel.style.scrollSnapType = 'x mandatory';
+    carousel.style.overflowX = 'auto';
+    carousel.style.scrollbarWidth = 'none';
+    if (!carousel.classList.contains('no-scrollbar')) carousel.classList.add('no-scrollbar');
+
+    carousel.innerHTML = produtosPromocao.map((produto, index) => {
+        const status = Utils.getStatusEstoque(produto.estoque);
+        return `
+            <div class="carousel-slide flex-shrink-0 w-80 md:w-72 lg:w-80 px-2 md:px-4 scroll-snap-align-center" data-slide-index="${index}">
+                <div class="bg-white dark:bg-gray-800 rounded-xl shadow-lg hover:shadow-xl transition-all duration-300 h-full flex flex-col cursor-pointer group w-full mx-auto border border-gray-200 dark:border-gray-700" onclick="abrirDetalhesProduto(${produto.id})">
+                    <div class="relative h-48 bg-white dark:bg-gray-700 rounded-t-xl overflow-hidden">
+                        <img src="${produto.imagem}" alt="${produto.nome}" class="w-full h-full object-contain p-4 transition-transform duration-300 group-hover:scale-105"
+                            onerror="this.src='data:image/svg+xml;base64,PHN2ZyB3aWR0aD0iMjAwIiBoZWlnaHQ9IjIwMCIgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIj48cmVjdCB3aWR0aD0iMTAwJSIgaGVpZ2h0PSIxMDAlIiBmaWxsPSIjZmZmZmZmIi8+PHRleHQgeD0iNTAlIiB5PSI1MCUiIGZvbnQtZmFtaWx5PSJBcmlhbCIgZm9udC1zaXplPSIxNCIgZmlsbD0iIzk5OSIgdGV4dC1hbmNob3I9Im1pZGRsZSI+SW1hZ2VtIG7Do28gZGlzcG9uw612ZWw8L3RleHQ+PC9zdmc+'">
+                        <div class="absolute top-3 right-3 bg-gradient-to-r from-red-500 to-orange-500 text-white text-xs font-bold px-3 py-1 rounded-full flex items-center gap-1 shadow-lg">
+                            <span class="material-symbols-outlined text-sm">local_fire_department</span><span>PROMOÇÃO</span>
+                        </div>
+                        <div class="absolute bottom-3 left-3">
+                            <span class="text-xs font-semibold ${status.class} bg-white/95 px-3 py-1 rounded-full border border-gray-200 backdrop-blur-sm">${status.text}</span>
+                        </div>
+                    </div>
+                    <div class="p-5 flex flex-col flex-grow">
+                        <h3 class="font-bold text-lg text-gray-800 dark:text-white line-clamp-2 mb-2 leading-tight">${produto.nome}</h3>
+                        <p class="text-gray-600 dark:text-gray-400 text-sm line-clamp-2 flex-grow mb-4 leading-relaxed">${produto.descricao}</p>
+                        <div class="flex items-center justify-between mt-auto pt-4 border-t border-gray-100 dark:border-gray-700">
+                            <p class="text-2xl font-bold text-green-600 dark:text-green-400">${Utils.formatarPreco(produto.preco)}</p>
+                            <button onclick="event.stopPropagation(); adicionarAoCarrinho(${produto.id})"
+                                class="bg-gradient-to-r from-green-500 to-emerald-600 text-white rounded-full p-3 transition-all duration-200 hover:from-green-600 hover:to-emerald-700 active:scale-95 shadow-lg hover:shadow-xl">
+                                <span class="material-symbols-outlined text-lg">add_shopping_cart</span>
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        `;
+    }).join('');
+
+    // Indicadores (bolinhas) — visíveis apenas em mobile
+    if (produtosPromocao.length > 1) {
+        indicators.innerHTML = produtosPromocao.map((_, index) => `
+            <button class="indicator w-3 h-3 rounded-full bg-gray-300 dark:bg-gray-600 transition-all duration-300 ${index === 0 ? 'active bg-green-500 scale-125' : ''}"
+                onclick="irParaSlide(${index})"></button>
+        `).join('');
+        if (window.innerWidth >= 768) indicators.classList.add('hidden');
+        else indicators.classList.remove('hidden');
+    } else {
+        indicators.innerHTML = '';
+        indicators.classList.add('hidden');
+    }
+
+    configurarNavegacaoCarrossel();
+    configurarObservadorScrollSuave();
+    currentSlide = 0;
+    setTimeout(() => irParaSlide(0), 100);
+}
+
+/** Configura os botões de prev/next do carrossel. */
+function configurarNavegacaoCarrossel() {
+    const prevBtn = document.getElementById('carousel-prev');
+    const nextBtn = document.getElementById('carousel-next');
+    if (prevBtn) prevBtn.onclick = () => mudarSlideSuave(-1);
+    if (nextBtn) nextBtn.onclick = () => mudarSlideSuave(1);
+}
+
+/** Observa o scroll do carrossel para atualizar qual slide está ativo. */
+function configurarObservadorScrollSuave() {
+    const carousel = document.getElementById('promo-carousel');
+    if (!carousel) return;
+    let scrollTimeout;
+    const handleScroll = () => {
+        isScrolling = true;
+        clearTimeout(scrollTimeout);
+        if (scrollAnimationFrame) cancelAnimationFrame(scrollAnimationFrame);
+        scrollAnimationFrame = requestAnimationFrame(() => {
+            scrollTimeout = setTimeout(() => { isScrolling = false; atualizarSlideAtualSuave(); }, 100);
+        });
+    };
+    carousel.addEventListener('scroll', handleScroll, { passive: true });
+}
+
+/** Detecta qual slide está mais próximo do centro e atualiza o indicador. */
+function atualizarSlideAtualSuave() {
+    const carousel = document.getElementById('promo-carousel');
+    const indicators = document.querySelectorAll('.indicator');
+    if (!carousel || produtosPromocao.length <= 1) return;
+    const slides = carousel.querySelectorAll('.carousel-slide');
+    if (slides.length === 0) return;
+    const carouselRect = carousel.getBoundingClientRect();
+    const carouselCenter = carouselRect.left + carouselRect.width / 2;
+    let closestSlide = 0;
+    let minDistance = Infinity;
+    slides.forEach((slide, index) => {
+        const slideRect = slide.getBoundingClientRect();
+        const slideCenter = slideRect.left + slideRect.width / 2;
+        const distance = Math.abs(carouselCenter - slideCenter);
+        if (distance < minDistance) { minDistance = distance; closestSlide = index; }
+    });
+    if (closestSlide !== currentSlide) { currentSlide = closestSlide; atualizarIndicadoresSuave(indicators); }
+}
+
+/** Atualiza as classes CSS dos indicadores para refletir o slide ativo. */
+function atualizarIndicadoresSuave(indicators) {
+    const indicatorsContainer = document.getElementById('carousel-indicators');
+    if (indicatorsContainer && indicatorsContainer.classList.contains('hidden')) return;
+    indicators.forEach((indicator, index) => {
+        if (index === currentSlide) {
+            indicator.classList.add('active', 'bg-green-500', 'scale-125');
+            indicator.classList.remove('bg-gray-300', 'dark:bg-gray-600');
+        } else {
+            indicator.classList.remove('active', 'bg-green-500', 'scale-125');
+            indicator.classList.add('bg-gray-300', 'dark:bg-gray-600');
+        }
+    });
+}
+
+/** Move o carrossel para o próximo/anterior slide. */
+function mudarSlideSuave(direction) {
+    if (produtosPromocao.length <= 1 || isScrolling) return;
+    const carousel = document.getElementById('promo-carousel');
+    const indicators = document.querySelectorAll('.indicator');
+    const slides = carousel.querySelectorAll('.carousel-slide');
+    if (slides.length === 0) return;
+    isScrolling = true;
+    let newSlide = currentSlide + direction;
+    if (newSlide < 0) newSlide = produtosPromocao.length - 1;
+    else if (newSlide >= produtosPromocao.length) newSlide = 0;
+    currentSlide = newSlide;
+    const slide = slides[currentSlide];
+    const slideRect = slide.getBoundingClientRect();
+    const carouselRect = carousel.getBoundingClientRect();
+    const scrollTo = slide.offsetLeft - (carouselRect.width - slideRect.width) / 2;
+    carousel.scrollTo({ left: scrollTo, behavior: 'smooth' });
+    atualizarIndicadoresSuave(indicators);
+    setTimeout(() => { isScrolling = false; }, 600);
+    reiniciarAutoSlide();
+}
+
+/** Navega diretamente para um slide específico pelo índice. */
+function irParaSlide(index) {
+    if (index < 0 || index >= produtosPromocao.length || isScrolling) return;
+    const carousel = document.getElementById('promo-carousel');
+    const indicators = document.querySelectorAll('.indicator');
+    const slides = carousel.querySelectorAll('.carousel-slide');
+    if (slides.length === 0) return;
+    isScrolling = true;
+    currentSlide = index;
+    const slide = slides[currentSlide];
+    const slideRect = slide.getBoundingClientRect();
+    const carouselRect = carousel.getBoundingClientRect();
+    const scrollTo = slide.offsetLeft - (carouselRect.width - slideRect.width) / 2;
+    carousel.scrollTo({ left: scrollTo, behavior: 'smooth' });
+    atualizarIndicadoresSuave(indicators);
+    setTimeout(() => { isScrolling = false; }, 600);
+    reiniciarAutoSlide();
+}
+
+/** Inicia o auto-slide do carrossel (muda a cada 5 segundos). */
+function iniciarAutoSlide() {
+    if (produtosPromocao.length <= 1) { clearInterval(autoSlideInterval); return; }
+    autoSlideInterval = setInterval(() => {
+        if (!isScrolling && document.visibilityState === 'visible') mudarSlideSuave(1);
+    }, 5000);
+}
+
+/** Para e reinicia o auto-slide (chamado após interação manual). */
+function reiniciarAutoSlide() { clearInterval(autoSlideInterval); iniciarAutoSlide(); }
+
+/** Para o auto-slide (usado ao passar o mouse sobre o carrossel). */
+function pausarAutoSlide() { clearInterval(autoSlideInterval); }
+
+
+// =============================================
+// BUSCA DE PRODUTOS
+// Pesquisa no banco de dados por nome, descrição ou categoria
+// =============================================
+
+/**
+ * Busca produtos pelo termo informado.
+ * Faz scroll até a seção de produtos se fazerScroll=true.
+ * Usa fallback local se a requisição ao banco falhar.
+ */
+async function buscarProdutos(termo, fazerScroll = false) {
+    if (!termo || termo.trim() === '') { await carregarProdutos(); return; }
+    const termoBusca = termo.trim();
+
+    if (fazerScroll) mostrarLoadingProfissional();
+
+    // Mostra animação de carregamento no container
+    const container = document.getElementById('produtos-container');
+    if (container) {
+        container.innerHTML = `
+            <div class="col-span-full text-center py-12">
+                <div class="flex justify-center mb-4">
+                    <div class="relative">
+                        <div class="w-12 h-12 border-4 border-green-100 rounded-full"></div>
+                        <div class="absolute top-0 left-0 w-12 h-12 border-4 border-green-500 rounded-full border-t-transparent animate-spin"></div>
+                    </div>
+                </div>
+                <p class="text-gray-600 dark:text-gray-400 font-medium">Buscando "${termoBusca}"</p>
+            </div>
+        `;
+    }
+
+    try {
+        const { data, error } = await supabaseClient
+            .from('produtos2025')
+            .select('id, nome, descricao, preco, estoque, imagem, categoria, promocao')
+            .or(`nome.ilike.%${termoBusca}%,descricao.ilike.%${termoBusca}%,categoria.ilike.%${termoBusca}%`)
+            .order('nome')
+            .limit(20);
+
+        if (error) throw error;
+        exibirResultadosBusca(data || [], termoBusca, fazerScroll);
+    } catch (error) {
+        console.error('❌ Erro na busca:', error);
+        // Fallback: filtra o cache local
+        const termoLower = termoBusca.toLowerCase();
+        const produtosFiltrados = produtos.filter(p =>
+            p.nome.toLowerCase().includes(termoLower) || p.descricao.toLowerCase().includes(termoLower)
+        );
+        exibirResultadosBusca(produtosFiltrados, termoBusca, fazerScroll);
+    } finally {
+        if (!fazerScroll) esconderLoadingProfissional();
+    }
+}
+
+/**
+ * Renderiza os resultados da busca no container de produtos.
+ * Destaca o termo buscado nos nomes e descrições.
+ */
+function exibirResultadosBusca(produtosFiltrados, termoBusca, fazerScroll = false) {
+    const container = document.getElementById('produtos-container');
+    const searchResultsInfo = document.getElementById('search-results-info');
+    if (!container) return;
+
+    if (searchResultsInfo && termoBusca.trim() !== '') {
+        searchResultsInfo.classList.remove('hidden');
+        searchResultsInfo.innerHTML = `
+            <div class="flex items-center justify-between w-full">
+                <div class="flex items-center gap-2">
+                    <span class="material-symbols-outlined text-primary text-lg">search</span>
+                    <span class="text-sm">${produtosFiltrados.length} resultado(s) para "<span class="font-semibold text-primary">${termoBusca}</span>"</span>
+                </div>
+                <button onclick="limparBusca()" class="text-gray-500 hover:text-primary transition-colors p-1 rounded-full hover:bg-gray-100">
+                    <span class="material-symbols-outlined text-lg">close</span>
+                </button>
+            </div>
+        `;
+        if (fazerScroll) {
+            mostrarLoadingProfissional();
+            setTimeout(() => {
+                const targetSection = document.getElementById('secao-produtos');
+                if (targetSection) targetSection.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                setTimeout(esconderLoadingProfissional, 800);
+            }, 300);
+        }
+    }
+
+    if (produtosFiltrados.length === 0) {
+        container.innerHTML = `
+            <div class="col-span-full text-center py-12">
+                <span class="material-symbols-outlined text-6xl text-gray-400 mb-4">search_off</span>
+                <h3 class="text-xl font-semibold text-gray-600 dark:text-gray-400 mb-2">Nenhum produto encontrado</h3>
+                <p class="text-gray-500 mb-4">Sem resultados para "<span class="font-medium">${termoBusca}</span>"</p>
+                <button onclick="limparBusca()" class="bg-primary text-white px-6 py-2 rounded-lg hover:bg-primary/90 transition-colors">Ver todos os produtos</button>
+            </div>
+        `;
+        return;
+    }
+
+    container.innerHTML = produtosFiltrados.map(produto => {
+        const status = Utils.getStatusEstoque(produto.estoque);
+        const emEstoque = produto.estoque > 0;
+        const nomeDestacado = Utils.destacarTermo(produto.nome, termoBusca);
+        const descricaoDestacada = Utils.destacarTermo(produto.descricao, termoBusca);
+        return `
+            <div class="bg-white dark:bg-gray-800 rounded-xl overflow-hidden shadow-md hover:shadow-lg transition-all duration-300 product-card flex flex-col h-full cursor-pointer group" onclick="abrirDetalhesProduto(${produto.id})">
+                <div class="hidden md:block product-image-desktop-container">
+                    <img src="${produto.imagem}" alt="${produto.nome}" class="product-image-desktop" loading="lazy"
+                        onerror="this.src='data:image/svg+xml;base64,PHN2ZyB3aWR0aD0iMjAwIiBoZWlnaHQ9IjIwMCIgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIj48cmVjdCB3aWR0aD0iMTAwJSIgaGVpZ2h0PSIxMDAlIiBmaWxsPSIjZjhmOGY4Ii8+PHRleHQgeD0iNTAlIiB5PSI1MCUiIGZvbnQtZmFtaWx5PSJBcmlhbCIgZm9udC1zaXplPSIxNCIgZmlsbD0iIzk5OSIgdGV4dC1hbmNob3I9Im1pZGRsZSI+U2VtIGltYWdlbTwvdGV4dD48L3N2Zz4='">
+                    ${produto.promocao ? '<div class="absolute top-2 right-2 bg-highlight text-black text-xs font-bold px-2 py-1 rounded-full">PROMOÇÃO</div>' : ''}
+                </div>
+                <div class="md:hidden w-full h-40 xs:h-48 bg-contain bg-center bg-no-repeat relative transition-transform duration-300 group-hover:scale-105 product-image-mobile" style="background-image: url('${produto.imagem}')">
+                    ${produto.promocao ? '<div class="absolute top-2 right-2 bg-highlight text-black text-xs font-bold px-2 py-1 rounded-full">PROMOÇÃO</div>' : ''}
+                </div>
+                <div class="p-3 xs:p-4 flex flex-col flex-grow">
+                    <h3 class="font-bold text-sm xs:text-base lg:text-lg text-text-light dark:text-text-dark line-clamp-2 leading-tight">${nomeDestacado}</h3>
+                    <p class="text-gray-500 dark:text-gray-400 text-xs xs:text-sm mt-1 line-clamp-2">${descricaoDestacada}</p>
+                    <div class="mt-2"><span class="text-xs xs:text-sm font-semibold ${status.class}">${status.text}</span></div>
+                    <div class="flex justify-between items-center mt-3 xs:mt-4 flex-grow">
+                        <p class="text-base xs:text-lg lg:text-xl font-bold text-primary">${Utils.formatarPreco(produto.preco)}</p>
+                        <button onclick="event.stopPropagation(); adicionarAoCarrinho(${produto.id})"
+                            class="${emEstoque ? 'bg-primary text-white hover:bg-primary/90' : 'bg-gray-300 text-gray-500 cursor-not-allowed'} rounded-full p-2 xs:p-2 lg:p-3 transition-all duration-200 active:scale-95 flex-shrink-0"
+                            ${!emEstoque ? 'disabled' : ''}>
+                            <span class="material-symbols-outlined text-lg xs:text-xl">${emEstoque ? 'add_shopping_cart' : 'remove_shopping_cart'}</span>
+                        </button>
+                    </div>
+                </div>
+            </div>
+        `;
+    }).join('');
+}
+
+/** Limpa os campos de busca e recarrega todos os produtos. */
+function limparBusca() {
+    const searchInputMobile = document.getElementById('search-input-mobile');
+    const searchInputDesktop = document.getElementById('search-input');
+    const searchResultsInfo = document.getElementById('search-results-info');
+    if (searchInputMobile) searchInputMobile.value = '';
+    if (searchInputDesktop) searchInputDesktop.value = '';
+    if (searchResultsInfo) searchResultsInfo.classList.add('hidden');
+    carregarProdutos();
+}
+
+/** Preenche o campo de busca e executa a pesquisa programaticamente. */
+function buscaRapida(termo) {
+    const searchInputMobile = document.getElementById('search-input-mobile');
+    const searchInputDesktop = document.getElementById('search-input');
+    if (searchInputMobile) searchInputMobile.value = termo;
+    if (searchInputDesktop) searchInputDesktop.value = termo;
+    buscarProdutos(termo, false);
+    if (isMobileMenuOpen) toggleMobileMenu();
+}
+
+/** Configura o campo de busca desktop com debounce de 300ms. */
+function configurarBuscaDesktop() {
+    const searchInputDesktop = document.getElementById('search-input');
+    if (!searchInputDesktop) return;
+    let timeoutDesktop, ultimoTermo = '';
+    searchInputDesktop.addEventListener('input', function(e) {
+        const termo = e.target.value.trim();
+        if (termo === ultimoTermo) return;
+        ultimoTermo = termo;
+        clearTimeout(timeoutDesktop);
+        timeoutDesktop = setTimeout(() => termo === '' ? limparBusca() : buscarProdutos(termo, false), 300);
+    });
+    searchInputDesktop.addEventListener('keypress', function(e) {
+        if (e.key === 'Enter') { clearTimeout(timeoutDesktop); buscarProdutos(this.value.trim(), true); }
+    });
+}
+
+/** Configura o campo de busca mobile com debounce de 300ms. */
+function configurarBuscaMobile() {
+    const searchInputMobile = document.getElementById('search-input-mobile');
+    if (!searchInputMobile) return;
+    let timeoutMobile, ultimoTermo = '';
+    searchInputMobile.addEventListener('input', function(e) {
+        const termo = e.target.value.trim();
+        if (termo === ultimoTermo) return;
+        ultimoTermo = termo;
+        clearTimeout(timeoutMobile);
+        timeoutMobile = setTimeout(() => termo === '' ? limparBusca() : buscarProdutos(termo, false), 300);
+    });
+    searchInputMobile.addEventListener('keypress', function(e) {
+        if (e.key === 'Enter') {
+            e.preventDefault();
+            clearTimeout(timeoutMobile);
+            buscarProdutos(this.value.trim(), true);
+            this.blur();
+        }
+    });
+}
+
+
+// =============================================
+// LOADING PROFISSIONAL (DURANTE BUSCAS)
+// Loading menor que o global, usado nas buscas
+// =============================================
+
+function mostrarLoadingProfissional() {
+    esconderLoadingProfissional();
+    const loadingDiv = document.createElement('div');
+    loadingDiv.id = 'loading-profissional';
+    loadingDiv.innerHTML = `
+        <div class="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-sm">
+            <div class="bg-white dark:bg-gray-800 rounded-2xl shadow-2xl p-6 mx-4 max-w-sm w-full transform animate-fade-in-scale">
+                <div class="flex flex-col items-center">
+                    <div class="relative mb-4">
+                        <div class="w-16 h-16 border-4 border-green-100 rounded-full"></div>
+                        <div class="absolute top-0 left-0 w-16 h-16 border-4 border-green-500 rounded-full border-t-transparent animate-spin"></div>
+                    </div>
+                    <h3 class="text-lg font-semibold text-gray-800 dark:text-white mb-2">Carregando Produtos</h3>
+                    <div class="flex space-x-1 mt-2">
+                        <div class="w-2 h-2 bg-green-400 rounded-full animate-bounce" style="animation-delay: 0ms"></div>
+                        <div class="w-2 h-2 bg-green-500 rounded-full animate-bounce" style="animation-delay: 150ms"></div>
+                        <div class="w-2 h-2 bg-green-600 rounded-full animate-bounce" style="animation-delay: 300ms"></div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    `;
+    document.body.appendChild(loadingDiv);
+    document.body.style.overflow = 'hidden';
+}
+
+function esconderLoadingProfissional() {
+    const loadingDiv = document.getElementById('loading-profissional');
+    if (loadingDiv) {
+        loadingDiv.style.opacity = '0';
+        loadingDiv.style.transition = 'opacity 0.4s ease';
+        setTimeout(() => { loadingDiv.remove(); document.body.style.overflow = ''; }, 400);
+    }
+}
+
+
+// =============================================
+// CARRINHO - FUNÇÕES DE INTERFACE
+// Atualização visual, adição e remoção de itens
+// =============================================
+
+/** Atualiza os contadores de quantidade no ícone do carrinho (desktop e mobile). */
+function atualizarContadorCarrinho() {
+    const totalItens = carrinho.reduce((total, item) => total + item.quantidade, 0);
+    const contador = document.getElementById('contador-carrinho');
+    const contadorMobile = document.getElementById('contador-carrinho-mobile');
+    if (contador) contador.textContent = totalItens;
+    if (contadorMobile) contadorMobile.textContent = totalItens;
+}
+
+/**
+ * Adiciona um produto ao carrinho.
+ * Verifica estoque disponível antes de adicionar.
+ * 
+ * CORREÇÃO: Ao adicionar um produto enquanto o carrinho
+ * já tinha um PIX gerado, o QR Code é cancelado.
+ */
+function adicionarAoCarrinho(produtoId) {
+    const produto = produtos.find(p => p.id === produtoId);
+    if (!produto || produto.estoque <= 0) return;
+
+    const itemExistente = carrinho.find(item => item.id === produtoId);
+    if (itemExistente) {
+        if (itemExistente.quantidade < produto.estoque) {
+            itemExistente.quantidade++;
+        } else {
+            mostrarMensagem('Quantidade máxima em estoque atingida!', 'error');
+            return;
+        }
+    } else {
+        carrinho.push({ id: produto.id, nome: produto.nome, preco: produto.preco, quantidade: 1, imagem: produto.imagem });
+    }
+
+    CarrinhoManager.set(carrinho);
+    atualizarContadorCarrinho();
+    mostrarMensagem('Produto adicionado ao carrinho!');
+
+    // ✅ CORREÇÃO: Cancela o PIX se houver um ativo (valor mudou)
+    if (state.currentPaymentId || PixManager._isVerificando) {
+        PixManager.cancelarPorMudancaCarrinho();
+    }
+
+    if (document.getElementById('cart-sidebar')?.classList.contains('open')) {
+        atualizarSidebarCarrinho();
+    }
+}
+
+/**
+ * Remove um produto completamente do carrinho.
+ * 
+ * CORREÇÃO: Cancela o PIX ativo se houver.
+ */
+function removerDoCarrinho(produtoId) {
+    carrinho = carrinho.filter(item => item.id !== produtoId);
+    CarrinhoManager.set(carrinho);
+    atualizarContadorCarrinho();
+    atualizarSidebarCarrinho();
+    mostrarMensagem('Produto removido do carrinho!');
+
+    // ✅ CORREÇÃO: Cancela o PIX porque o valor do carrinho mudou
+    if (state.currentPaymentId || PixManager._isVerificando) {
+        PixManager.cancelarPorMudancaCarrinho();
+    }
+}
+
+/**
+ * Atualiza a quantidade de um item no carrinho.
+ * Se a nova quantidade for 0, remove o item.
+ * 
+ * CORREÇÃO: Cancela o PIX ativo se houver.
+ */
+function atualizarQuantidade(produtoId, novaQuantidade) {
+    if (novaQuantidade <= 0) {
+        removerDoCarrinho(produtoId); // removerDoCarrinho já chama cancelarPorMudancaCarrinho
+        return;
+    }
+    const produto = produtos.find(p => p.id === produtoId);
+    if (novaQuantidade > produto.estoque) { mostrarMensagem('Quantidade indisponível em estoque!', 'error'); return; }
+
+    const item = carrinho.find(item => item.id === produtoId);
+    if (item) {
+        item.quantidade = novaQuantidade;
+        CarrinhoManager.set(carrinho);
+        atualizarContadorCarrinho();
+        atualizarSidebarCarrinho();
+
+        // ✅ CORREÇÃO: Cancela o PIX porque o valor mudou
+        if (state.currentPaymentId || PixManager._isVerificando) {
+            PixManager.cancelarPorMudancaCarrinho();
+        }
+    }
+}
+
+/** Exibe uma mensagem flutuante de sucesso ou erro por 3 segundos. */
+function mostrarMensagem(mensagem, tipo = 'success') {
+    const mensagemDiv = document.getElementById('mensagem');
+    if (!mensagemDiv) return;
+    mensagemDiv.textContent = mensagem;
+    mensagemDiv.className = `fixed top-4 right-4 left-4 md:left-auto md:right-4 md:top-4 px-6 py-3 rounded-lg shadow-lg z-50 animate-fade-in text-center md:text-left ${tipo === 'success' ? 'bg-green-500 text-white' : 'bg-red-500 text-white'}`;
+    mensagemDiv.style.zIndex = '9999';
+    setTimeout(() => { mensagemDiv.className = 'hidden'; }, 3000);
+}
+
+/** Abre ou fecha a sidebar do carrinho. */
+function toggleCarrinho() {
+    const sidebar = document.getElementById('cart-sidebar');
+    const overlay = document.getElementById('cart-overlay');
+    if (!sidebar || !overlay) return;
+    const isOpen = sidebar.classList.contains('open');
+    if (isOpen) {
+        sidebar.classList.remove('open');
+        overlay.classList.add('hidden');
+    } else {
+        sidebar.classList.add('open');
+        overlay.classList.remove('hidden');
+        atualizarSidebarCarrinho();
+        checkoutStep = 1;
+        showCheckoutStep();
+    }
+}
+
+/** Abre ou fecha o menu de navegação mobile. */
+function toggleMobileMenu() {
+    const menu = document.getElementById('mobile-menu');
+    const overlay = document.getElementById('mobile-overlay');
+    if (!menu || !overlay) return;
+    isMobileMenuOpen = !isMobileMenuOpen;
+    if (isMobileMenuOpen) {
+        menu.classList.remove('hidden');
+        overlay.classList.remove('hidden');
+        setTimeout(() => { menu.classList.remove('-translate-x-full'); menu.classList.add('translate-x-0'); }, 10);
+    } else {
+        menu.classList.remove('translate-x-0');
+        menu.classList.add('-translate-x-full');
+        overlay.classList.add('hidden');
+        setTimeout(() => { menu.classList.add('hidden'); }, 300);
+    }
+}
+
+/** Renderiza os itens do carrinho na sidebar com controles de quantidade. */
+function atualizarSidebarCarrinho() {
+    const sidebarContent = document.getElementById('cart-content');
+    const totalElement = document.getElementById('cart-total');
+    const checkoutBtn = document.getElementById('checkout-btn');
+    if (!sidebarContent || !totalElement || !checkoutBtn) return;
+
+    if (carrinho.length === 0) {
+        sidebarContent.innerHTML = `
+            <div class="flex flex-col items-center justify-center h-64 text-gray-500 p-4">
+                <span class="material-symbols-outlined text-6xl mb-4">shopping_cart</span>
+                <p class="text-lg font-medium">Seu carrinho está vazio</p>
+                <p class="text-sm text-center mt-2 text-gray-400">Adicione produtos para continuar</p>
+            </div>
+        `;
+        totalElement.textContent = 'R$ 0,00';
+        checkoutBtn.disabled = true;
+        checkoutBtn.classList.add('opacity-50', 'cursor-not-allowed');
+        return;
+    }
+
+    let total = 0;
+    sidebarContent.innerHTML = carrinho.map(item => {
+        const subtotal = item.preco * item.quantidade;
+        total += subtotal;
+        return `
+            <div class="flex items-center gap-3 p-4 bg-white dark:bg-gray-700 rounded-lg mb-3 shadow-sm">
+                <div class="w-16 h-16 bg-gray-100 rounded-lg flex-shrink-0 overflow-hidden">
+                    <img src="${item.imagem}" alt="${item.nome}" class="w-full h-full object-contain">
+                </div>
+                <div class="flex-1 min-w-0">
+                    <h4 class="font-semibold text-sm truncate text-gray-900 dark:text-white">${item.nome}</h4>
+                    <p class="text-primary font-bold text-sm mt-1">${Utils.formatarPreco(item.preco)}</p>
+                    <div class="flex items-center gap-2 mt-2">
+                        <button onclick="atualizarQuantidade(${item.id}, ${item.quantidade - 1})"
+                            class="w-7 h-7 rounded-full bg-gray-100 dark:bg-gray-600 flex items-center justify-center text-sm hover:bg-gray-200 transition-colors">-</button>
+                        <span class="text-sm font-medium min-w-8 text-center">${item.quantidade}</span>
+                        <button onclick="atualizarQuantidade(${item.id}, ${item.quantidade + 1})"
+                            class="w-7 h-7 rounded-full bg-gray-100 dark:bg-gray-600 flex items-center justify-center text-sm hover:bg-gray-200 transition-colors">+</button>
+                    </div>
+                </div>
+                <button onclick="removerDoCarrinho(${item.id})" class="text-red-500 hover:text-red-700 flex-shrink-0 p-1">
+                    <span class="material-symbols-outlined text-lg">delete</span>
+                </button>
+            </div>
+        `;
+    }).join('');
+
+    totalElement.textContent = Utils.formatarPreco(total);
+    checkoutBtn.disabled = false;
+    checkoutBtn.classList.remove('opacity-50', 'cursor-not-allowed');
+}
+
+/** Renderiza todos os produtos (ou filtrados por categoria) no grid principal. */
+function renderizarProdutos() {
+    const container = document.getElementById('produtos-container');
+    if (!container) return;
+    const produtosFiltrados = categoriaAtual ? produtos.filter(p => p.categoria === categoriaAtual) : produtos;
+
+    if (produtosFiltrados.length === 0) {
+        container.innerHTML = `
+            <div class="col-span-full text-center py-12">
+                <span class="material-symbols-outlined text-6xl text-gray-400 mb-4">search_off</span>
+                <h3 class="text-xl font-semibold text-gray-600 dark:text-gray-400">Nenhum produto encontrado</h3>
+            </div>
+        `;
+        return;
+    }
+
+    container.innerHTML = produtosFiltrados.map(produto => {
+        const status = Utils.getStatusEstoque(produto.estoque);
+        const emEstoque = produto.estoque > 0;
+        return `
+            <div class="bg-white dark:bg-gray-800 rounded-xl overflow-hidden shadow-md hover:shadow-lg transition-all duration-300 product-card flex flex-col h-full cursor-pointer group" onclick="abrirDetalhesProduto(${produto.id})">
+                <div class="hidden md:block product-image-desktop-container">
+                    <img src="${produto.imagem}" alt="${produto.nome}" class="product-image-desktop" loading="lazy"
+                        onerror="this.src='data:image/svg+xml;base64,PHN2ZyB3aWR0aD0iMjAwIiBoZWlnaHQ9IjIwMCIgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIj48cmVjdCB3aWR0aD0iMTAwJSIgaGVpZ2h0PSIxMDAlIiBmaWxsPSIjZjhmOGY4Ii8+PHRleHQgeD0iNTAlIiB5PSI1MCUiIGZvbnQtZmFtaWx5PSJBcmlhbCIgZm9udC1zaXplPSIxNCIgZmlsbD0iIzk5OSIgdGV4dC1hbmNob3I9Im1pZGRsZSI+U2VtIGltYWdlbTwvdGV4dD48L3N2Zz4='">
+                    ${produto.promocao ? '<div class="absolute top-2 right-2 bg-highlight text-black text-xs font-bold px-2 py-1 rounded-full">PROMOÇÃO</div>' : ''}
+                </div>
+                <div class="md:hidden w-full h-40 xs:h-48 bg-contain bg-center bg-no-repeat relative transition-transform duration-300 group-hover:scale-105 product-image-mobile" style="background-image: url('${produto.imagem}')">
+                    ${produto.promocao ? '<div class="absolute top-2 right-2 bg-highlight text-black text-xs font-bold px-2 py-1 rounded-full">PROMOÇÃO</div>' : ''}
+                </div>
+                <div class="p-3 xs:p-4 flex flex-col flex-grow">
+                    <h3 class="font-bold text-sm xs:text-base lg:text-lg text-text-light dark:text-text-dark line-clamp-2 leading-tight">${produto.nome}</h3>
+                    <p class="text-gray-500 dark:text-gray-400 text-xs xs:text-sm mt-1 line-clamp-2">${produto.descricao}</p>
+                    <div class="mt-2"><span class="text-xs xs:text-sm font-semibold ${status.class}">${status.text}</span></div>
+                    <div class="flex justify-between items-center mt-3 xs:mt-4 flex-grow">
+                        <p class="text-base xs:text-lg lg:text-xl font-bold text-primary">${Utils.formatarPreco(produto.preco)}</p>
+                        <button onclick="event.stopPropagation(); adicionarAoCarrinho(${produto.id})"
+                            class="${emEstoque ? 'bg-primary text-white hover:bg-primary/90' : 'bg-gray-300 text-gray-500 cursor-not-allowed'} rounded-full p-2 xs:p-2 lg:p-3 transition-all duration-200 active:scale-95 flex-shrink-0"
+                            ${!emEstoque ? 'disabled' : ''}>
+                            <span class="material-symbols-outlined text-lg xs:text-xl">${emEstoque ? 'add_shopping_cart' : 'remove_shopping_cart'}</span>
+                        </button>
+                    </div>
+                </div>
+            </div>
+        `;
+    }).join('');
+}
+
+/** Redireciona para a página de detalhes do produto. */
+function abrirDetalhesProduto(produtoId) {
+    window.location.href = `produtosdetalhes.html?id=${produtoId}`;
+}
+
+/** Filtra os produtos exibidos pela categoria selecionada. */
+function filtrarPorCategoria(categoria) {
+    categoriaAtual = categoria;
+    renderizarProdutos();
+    atualizarBotoesCategoria();
+    if (isMobileMenuOpen) toggleMobileMenu();
+}
+
+/** Atualiza o estilo visual dos botões de categoria. */
+function atualizarBotoesCategoria() {
+    const botoes = document.querySelectorAll('.categoria-btn');
+    botoes.forEach(btn => {
+        if (btn.dataset.categoria === categoriaAtual) {
+            btn.classList.remove('bg-gray-200', 'dark:bg-gray-700', 'text-text-light', 'dark:text-text-dark');
+            btn.classList.add('bg-primary', 'text-white');
+        } else {
+            btn.classList.remove('bg-primary', 'text-white');
+            btn.classList.add('bg-gray-200', 'dark:bg-gray-700', 'text-text-light', 'dark:text-text-dark');
+        }
+    });
+}
+
+
+// =============================================
+// CHECKOUT E PAGAMENTO
+// Controla as etapas do fluxo de compra
+// =============================================
+
+/** Exibe o conteúdo correto baseado na etapa atual do checkout. */
+function showCheckoutStep() {
+    const cartContent = document.getElementById('cart-content');
+    const cartFooter = document.getElementById('cart-footer');
+    const paymentContent = document.getElementById('payment-content');
+    const confirmationContent = document.getElementById('confirmation-content');
+    const cartTitle = document.querySelector('#cart-sidebar h2');
+    if (!cartContent || !cartFooter || !paymentContent || !confirmationContent || !cartTitle) return;
+
+    // Esconde tudo primeiro
+    cartContent.classList.add('hidden');
+    cartFooter.classList.add('hidden');
+    paymentContent.classList.add('hidden');
+    confirmationContent.classList.add('hidden');
+
+    if (checkoutStep === 1) {
+        cartContent.classList.remove('hidden');
+        cartFooter.classList.remove('hidden');
+        cartTitle.textContent = 'Seu Carrinho';
+    } else if (checkoutStep === 2) {
+        paymentContent.classList.remove('hidden');
+        cartTitle.textContent = 'Finalizar Pedido';
+        renderPaymentForm();
+    } else if (checkoutStep === 3) {
+        confirmationContent.classList.remove('hidden');
+        cartTitle.textContent = 'Pedido Confirmado';
+    }
+}
+
+/** Avança para a próxima etapa do checkout. */
+function nextCheckoutStep() {
+    if (checkoutStep === 1 && carrinho.length === 0) {
+        mostrarMensagem('Seu carrinho está vazio!', 'error');
+        return;
+    }
+    checkoutStep++;
+    showCheckoutStep();
+}
+
+/** Volta para a etapa anterior do checkout. */
+function prevCheckoutStep() {
+    checkoutStep--;
+    showCheckoutStep();
+}
+
+/**
+ * Seleciona o método de pagamento (PIX ou Dinheiro).
+ * 
+ * CORREÇÃO: Ao trocar para "dinheiro", cancela o PIX ativo.
+ * Ao trocar para "pix", apenas mostra o formulário (não cancela nada).
+ */
+function selectPaymentMethod(method) {
+    selectedPaymentMethod = method;
+
+    // Atualiza visual dos botões de método
+    document.querySelectorAll('.payment-method').forEach(el => {
+        el.classList.remove('border-primary', 'bg-primary/10');
+        el.classList.add('border-gray-300');
+    });
+    const selectedEl = document.querySelector(`.payment-method[data-method="${method}"]`);
+    if (selectedEl) {
+        selectedEl.classList.remove('border-gray-300');
+        selectedEl.classList.add('border-primary', 'bg-primary/10');
+    }
+
+    // Mostra o formulário do método selecionado
+    document.querySelectorAll('.payment-form-details').forEach(el => el.classList.add('hidden'));
+    const formElement = document.getElementById(`${method}-form`);
+    if (formElement) formElement.classList.remove('hidden');
+
+    // Controla visibilidade do botão "Confirmar" (não existe para PIX)
+    const confirmBtn = document.getElementById('confirm-payment-btn');
+    if (confirmBtn) {
+        confirmBtn.style.display = method === 'pix' ? 'none' : 'flex';
+    }
+
+    // ✅ CORREÇÃO: Se trocou para dinheiro e tinha PIX gerado, cancela o PIX
+    if (method === 'dinheiro' && (state.currentPaymentId || PixManager._isVerificando)) {
+        PixManager.cancelarPorTrocaMetodo();
+    }
+}
+
+/**
+ * Renderiza o resumo do pedido na tela de pagamento.
+ * Selecionado PIX como método padrão.
+ */
+function renderPaymentForm() {
+    const valores = Utils.calcularTotalPedidoComTaxa();
+    const orderSummary = document.getElementById('order-summary');
+    if (!orderSummary) return;
+    orderSummary.innerHTML = `
+        <div class="space-y-3 text-sm md:text-base">
+            <div class="flex justify-between items-center">
+                <span class="text-gray-600">Subtotal</span>
+                <span class="font-medium">${Utils.formatarPreco(valores.subtotal)}</span>
+            </div>
+            <div class="flex justify-between items-center">
+                <span class="text-gray-600">Taxa de entrega</span>
+                <span class="font-medium">${Utils.formatarPreco(valores.taxaEntrega)}</span>
+            </div>
+            <div class="border-t pt-3 flex justify-between items-center">
+                <span class="font-semibold text-lg">Total</span>
+                <span class="text-primary font-bold text-lg">${Utils.formatarPreco(valores.total)}</span>
+            </div>
+        </div>
+    `;
+    selectPaymentMethod('pix'); // PIX sempre como padrão inicial
+}
+
+/** Exibe uma mensagem de erro dentro do formulário de pagamento. */
+function showError(message) {
+    const existingError = document.querySelector('.error-message');
+    if (existingError) existingError.remove();
+    const errorDiv = document.createElement('div');
+    errorDiv.className = 'error-message bg-red-100 border border-red-400 text-red-700 px-4 py-3 rounded-lg mb-4';
+    errorDiv.innerHTML = `<div class="flex items-center"><span class="material-symbols-outlined mr-2 text-lg">error</span><span class="text-sm md:text-base">${message}</span></div>`;
+    const buttonsContainer = document.querySelector('.flex.gap-3.mt-6');
+    if (buttonsContainer) buttonsContainer.parentElement.insertBefore(errorDiv, buttonsContainer);
+}
+
+/**
+ * Processa o pagamento ao clicar em "Confirmar".
+ * Valida os dados do cliente e executa o fluxo correto por método.
+ */
+function processPayment() {
+    const nomeCliente = document.getElementById('nomeCliente')?.value.trim();
+    const enderecoCliente = document.getElementById('enderecoCliente')?.value.trim();
+    const numeroCasa = document.getElementById('numeroCasa')?.value.trim();
+
+    if (!nomeCliente) { showError('Por favor, preencha seu nome'); return; }
+    if (!enderecoCliente) { showError('Por favor, preencha o endereço'); return; }
+    if (!numeroCasa) { showError('Por favor, preencha o número da casa'); return; }
+    if (!selectedPaymentMethod) { showError('Selecione um método de pagamento!'); return; }
+
+    if (selectedPaymentMethod === 'dinheiro' && precisaDeTroco) {
+        let valorTroco = document.getElementById('valor-troco')?.value;
+        if (!valorTroco) { showError('Informe o valor para troco!'); return; }
+        valorTroco = valorTroco.replace(',', '.');
+        const total = Utils.calcularTotalPedidoComTaxa().total;
+        if (parseFloat(valorTroco) < total) { showError('O valor para troco deve ser maior que o total!'); return; }
+    }
+
+    const existingError = document.querySelector('.error-message');
+    if (existingError) existingError.remove();
+
+    const confirmBtn = document.querySelector('button[onclick="processPayment()"]');
+    if (confirmBtn) {
+        confirmBtn.disabled = true;
+        confirmBtn.innerHTML = '⏳ Processando...';
+        confirmBtn.classList.add('opacity-50', 'cursor-not-allowed');
+    }
+
+    setTimeout(async () => {
+        try {
+            await atualizarEstoqueAposCompra();
+            if (selectedPaymentMethod === 'dinheiro') {
+                WhatsAppManager.mostrarConfirmacaoDinheiro();
+            }
+            // PIX: o usuário clica em "Gerar QR Code" manualmente
+        } catch (error) {
+            console.error('Erro no processamento:', error);
+            mostrarMensagem('Erro ao processar pedido!', 'error');
+        } finally {
+            if (confirmBtn) {
+                confirmBtn.disabled = false;
+                confirmBtn.innerHTML = '✅ Confirmar Pagamento';
+                confirmBtn.classList.remove('opacity-50', 'cursor-not-allowed');
+            }
+        }
+    }, 1500);
+}
+
+/** Inicia o checkout ao clicar em "Finalizar Compra". */
+function finalizarCompra() {
+    if (carrinho.length === 0) { mostrarMensagem('Seu carrinho está vazio!', 'error'); return; }
+    nextCheckoutStep();
+}
+
+/**
+ * Controla a opção de troco no pagamento em dinheiro.
+ * Mostra/esconde o campo de valor para troco.
+ */
+function toggleTroco(precisa) {
+    precisaDeTroco = precisa;
+    const btnSim = document.getElementById('btn-troco-sim');
+    const btnNao = document.getElementById('btn-troco-nao');
+    const trocoContainer = document.getElementById('troco-container');
+    if (precisa) {
+        btnSim.classList.add('border-primary', 'bg-primary/10', 'text-primary');
+        btnSim.classList.remove('border-gray-300');
+        btnNao.classList.remove('border-primary', 'bg-primary/10', 'text-primary');
+        btnNao.classList.add('border-gray-300');
+        trocoContainer.classList.remove('hidden');
+    } else {
+        btnNao.classList.add('border-primary', 'bg-primary/10', 'text-primary');
+        btnNao.classList.remove('border-gray-300');
+        btnSim.classList.remove('border-primary', 'bg-primary/10', 'text-primary');
+        btnSim.classList.add('border-gray-300');
+        trocoContainer.classList.add('hidden');
+        document.getElementById('valor-troco').value = '';
+    }
+}
+
+
+// =============================================
+// RELATÓRIO DIÁRIO DE VENDAS
+// Registra cada venda no Supabase (tabela relatorio_diario)
+// Uma linha por dia, somando as vendas do dia
+// =============================================
+
+/**
+ * Registra uma venda no relatório diário.
+ * Se já houver registro para hoje, soma ao valor existente.
+ * Se não houver, cria um novo registro.
+ * 
+ * A tabela 'relatorio_diario' deve ter as colunas:
+ * - data (date, primary key)
+ * - total_vendas (numeric)
+ * - lucro (numeric) — calculado como 5% do total
+ * - created_at (timestamp)
+ * - updated_at (timestamp)
+ */
+async function registrarVendaNoRelatorio(valorTotal) {
+    console.log('💰 Registrando venda no relatório:', valorTotal);
+
+    if (!supabaseClient) {
+        console.error('❌ Supabase não inicializado');
+        return false;
+    }
+
+    try {
+        const hoje = new Date().toISOString().split('T')[0]; // "2025-01-15"
+
+        // Verifica se já existe registro para hoje
+        const { data: registroExistente, error: selectError } = await supabaseClient
+            .from('relatorio_diario')
+            .select('*')
+            .eq('data', hoje)
+            .maybeSingle();
+
+        if (selectError) {
+            // Avisa se a tabela não existir
+            if (selectError.message?.includes('does not exist')) {
+                console.warn('⚠️ Tabela relatorio_diario não existe! Crie-a no Supabase.');
+            }
+            throw selectError;
+        }
+
+        let novoTotalVendas;
+        let novoLucro;
+
+        if (registroExistente) {
+            // Soma ao total existente
+            novoTotalVendas = (registroExistente.total_vendas || 0) + valorTotal;
+            novoLucro = novoTotalVendas * 0.05;
+
+            const { error: updateError } = await supabaseClient
+                .from('relatorio_diario')
+                .update({ total_vendas: novoTotalVendas, lucro: novoLucro, updated_at: new Date().toISOString() })
+                .eq('data', hoje);
+
+            if (updateError) throw updateError;
+            console.log('✅ Registro do dia atualizado');
+        } else {
+            // Cria novo registro para hoje
+            novoTotalVendas = valorTotal;
+            novoLucro = valorTotal * 0.05;
+
+            const { error: insertError } = await supabaseClient
+                .from('relatorio_diario')
+                .insert([{
+                    data: hoje,
+                    total_vendas: novoTotalVendas,
+                    lucro: novoLucro,
+                    created_at: new Date().toISOString(),
+                    updated_at: new Date().toISOString()
+                }]);
+
+            if (insertError) throw insertError;
+            console.log('✅ Novo registro diário criado');
+        }
+
+        console.log(`✅ Venda R$ ${valorTotal} registrada. Total do dia: R$ ${novoTotalVendas}`);
+        return true;
+
+    } catch (error) {
+        console.error('❌ Erro ao registrar venda:', error);
+        return false;
+    }
+}
+
+
+// =============================================
+// RECUPERAÇÃO DE PEDIDOS PENDENTES
+// Salva o pedido no localStorage antes de gerar o PIX
+// para recuperar caso o usuário feche o app ou perca conexão
+// =============================================
+const PedidoRecovery = {
+    KEYS: {
+        PEDIDO_PENDENTE: 'pedido_pendente',
+        PEDIDO_ID: 'pedido_id',
+        DADOS_CLIENTE: 'dados_cliente',
+        TIMESTAMP: 'pedido_timestamp'
+    },
+
+    /**
+     * Salva os dados do pedido pendente no localStorage.
+     * Chamado logo após obter o paymentId do PIX.
+     * Calcula o total manualmente para garantir valor correto.
+     */
+    salvarPedidoPendente(paymentId) {
+        try {
+            const dadosCliente = {
+                nome: document.getElementById('nomeCliente')?.value || '',
+                telefone: document.getElementById('celularCliente')?.value || '',
+                endereco: document.getElementById('enderecoCliente')?.value || '',
+                numero: document.getElementById('numeroCasa')?.value || '',
+                complemento: document.getElementById('complemento')?.value || ''
+            };
+
+            // Calcula total manualmente (não depende do CarrinhoManager para maior confiabilidade)
+            const carrinhoAtual = window.carrinho || [];
+            const subtotal = carrinhoAtual.reduce((sum, item) => sum + (parseFloat(item.preco) * parseInt(item.quantidade)), 0);
+            const totalCalculado = subtotal + CONFIG.TAXA_ENTREGA;
+
+            const pedidoData = {
+                paymentId,
+                pedidoId: window.state?.pedidoAtual || 'PENDENTE',
+                carrinho: carrinhoAtual,
+                dadosCliente,
+                timestamp: Date.now(),
+                total: totalCalculado,
+                taxaEntrega: CONFIG.TAXA_ENTREGA
+            };
+
+            localStorage.setItem(this.KEYS.PEDIDO_PENDENTE, JSON.stringify(pedidoData));
+            console.log('💾 Pedido pendente salvo:', { paymentId, total: totalCalculado });
+            return true;
+        } catch (e) {
+            console.error('❌ Erro ao salvar pedido pendente:', e);
+            return false;
+        }
+    },
+
+    /** Remove todos os dados do pedido pendente do localStorage. */
+    limparPedidoPendente() {
+        localStorage.removeItem(this.KEYS.PEDIDO_PENDENTE);
+        localStorage.removeItem(this.KEYS.PEDIDO_ID);
+        localStorage.removeItem(this.KEYS.DADOS_CLIENTE);
+        localStorage.removeItem(this.KEYS.TIMESTAMP);
+        console.log('🧹 Pedido pendente removido do localStorage');
+    },
+
+    /**
+     * Verifica se existe um pedido pendente válido (menos de 30 minutos).
+     * PIX tem validade de 30 minutos, então após isso é descartado.
+     */
+    async verificarPedidoPendente() {
+        const pedidoDataStr = localStorage.getItem(this.KEYS.PEDIDO_PENDENTE);
+        if (!pedidoDataStr) return null;
+
+        try {
+            const pedidoData = JSON.parse(pedidoDataStr);
+            const TEMPO_PIX = 30 * 60 * 1000; // 30 minutos em ms
+            const tempoPassado = Date.now() - pedidoData.timestamp;
+
+            if (tempoPassado > TEMPO_PIX) {
+                console.log('⏰ PIX expirado (mais de 30 minutos)');
+                this.limparPedidoPendente();
+                return null;
+            }
+
+            const minutosRestantes = Math.round((TEMPO_PIX - tempoPassado) / 60000);
+            console.log(`⏱️ Pedido válido por mais ${minutosRestantes} minutos`);
+            return pedidoData;
+        } catch (e) {
+            console.error('❌ Erro ao ler pedido pendente:', e);
+            return null;
+        }
+    },
+
+    /**
+     * Exibe o modal de recuperação de pedido pendente.
+     * Mostra um timer regressivo e botões para continuar ou cancelar.
+     */
+    mostrarModalRecuperacao(pedidoData) {
+        const tempoRestante = this.calcularTempoRestante(pedidoData.timestamp);
+
+        const modal = document.createElement('div');
+        modal.id = 'modal-recuperacao-pedido';
+        modal.className = 'fixed inset-0 z-[9999] flex items-center justify-center p-4';
+        modal.innerHTML = `
+            <div class="absolute inset-0 bg-black/70 backdrop-blur-sm animate-fade-in"></div>
+            <div class="relative bg-white dark:bg-gray-800 rounded-2xl shadow-2xl w-full max-w-md overflow-hidden animate-slide-up">
+                <div class="bg-gradient-to-r from-blue-500 to-blue-600 p-6 text-center">
+                    <div class="bg-white/20 rounded-full p-4 inline-block mb-3 animate-pulse">
+                        <span class="material-symbols-outlined text-5xl text-white">refresh</span>
+                    </div>
+                    <h2 class="text-2xl font-bold text-white mb-1">Pedido Pendente!</h2>
+                    <p class="text-blue-100 text-sm">Você tem um pedido aguardando pagamento</p>
+                </div>
+                <div class="p-6">
+                    <div class="bg-yellow-50 dark:bg-yellow-900/30 border-l-4 border-yellow-400 p-4 mb-5 rounded-r-lg">
+                        <div class="flex items-start gap-3">
+                            <span class="material-symbols-outlined text-yellow-600 dark:text-yellow-400">info</span>
+                            <div>
+                                <p class="font-semibold text-yellow-800 dark:text-yellow-300 mb-1">PIX não finalizado</p>
+                                <p class="text-yellow-700 dark:text-yellow-400 text-sm">Você gerou um PIX mas não concluiu o pagamento.</p>
+                                <p class="text-blue-600 dark:text-blue-400 text-sm font-medium mt-2">
+                                    ⏱️ Tempo restante: <span id="tempo-restante-modal">${tempoRestante}</span>
+                                </p>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="bg-gray-50 dark:bg-gray-700 rounded-xl p-4 mb-5">
+                        <div class="flex justify-between items-center mb-2">
+                            <span class="text-gray-600 dark:text-gray-400">Pedido:</span>
+                            <span class="font-mono font-bold text-primary">${pedidoData.pedidoId}</span>
+                        </div>
+                        <div class="flex justify-between items-center mb-2">
+                            <span class="text-gray-600 dark:text-gray-400">Valor:</span>
+                            <span class="font-bold text-green-600 dark:text-green-400">${Utils.formatarPreco(pedidoData.total)}</span>
+                        </div>
+                        <div class="text-sm text-gray-500 dark:text-gray-400">
+                            Gerado: ${new Date(pedidoData.timestamp).toLocaleString('pt-BR')}
+                        </div>
+                    </div>
+                    <div class="flex flex-col gap-3">
+                        <button onclick="PedidoRecovery.recuperarPedido()"
+                            class="w-full bg-green-600 hover:bg-green-700 text-white font-bold py-3 px-6 rounded-xl transition-all">
+                            <span class="flex items-center justify-center gap-2">
+                                <span class="material-symbols-outlined">refresh</span>
+                                Continuar Pagamento PIX
+                            </span>
+                        </button>
+                        <button onclick="PedidoRecovery.cancelarRecuperacao()"
+                            class="w-full bg-gray-200 hover:bg-gray-300 dark:bg-gray-700 dark:hover:bg-gray-600 text-gray-700 dark:text-gray-300 font-medium py-3 px-6 rounded-xl transition-all">
+                            <span class="flex items-center justify-center gap-2">
+                                <span class="material-symbols-outlined">close</span>
+                                Cancelar e Fazer Novo Pedido
+                            </span>
+                        </button>
+                    </div>
+                </div>
+            </div>
+        `;
+        document.body.appendChild(modal);
+        document.body.style.overflow = 'hidden';
+        this.iniciarTimerModal(pedidoData.timestamp);
+    },
+
+    /**
+     * Calcula e formata o tempo restante do PIX.
+     * Retorna: "MM:SS" ou "Expirado"
+     */
+    calcularTempoRestante(timestamp) {
+        const TEMPO_PIX = 30 * 60 * 1000;
+        const tempoRestante = TEMPO_PIX - (Date.now() - timestamp);
+        if (tempoRestante <= 0) return 'Expirado';
+        const minutos = Math.floor(tempoRestante / 60000);
+        const segundos = Math.floor((tempoRestante % 60000) / 1000);
+        return `${minutos}:${segundos.toString().padStart(2, '0')}`;
+    },
+
+    /**
+     * Atualiza o timer no modal a cada segundo.
+     * Fecha automaticamente quando o tempo expira.
+     */
+    iniciarTimerModal(timestamp) {
+        const timerElement = document.getElementById('tempo-restante-modal');
+        if (!timerElement) return;
+        const interval = setInterval(() => {
+            const tempoRestante = this.calcularTempoRestante(timestamp);
+            timerElement.textContent = tempoRestante;
+            if (tempoRestante === 'Expirado') {
+                clearInterval(interval);
+                setTimeout(() => {
+                    this.fecharModal();
+                    this.limparPedidoPendente();
+                    alert('⏰ PIX expirado. Por favor, faça um novo pedido.');
+                }, 2000);
+            }
+        }, 1000);
+    },
+
+    /**
+     * Restaura o estado do pedido pendente e reinicia a verificação do PIX.
+     * Abre o carrinho na etapa de pagamento automaticamente.
+     */
+    async recuperarPedido() {
+        const pedidoData = await this.verificarPedidoPendente();
+        if (!pedidoData) { this.fecharModal(); return; }
+
+        // Restaura o carrinho
+        window.carrinho = pedidoData.carrinho || [];
+        CarrinhoManager.set(window.carrinho);
+        atualizarContadorCarrinho();
+
+        // Restaura os dados do cliente
+        if (pedidoData.dadosCliente) {
+            const { nome, telefone, endereco, numero, complemento } = pedidoData.dadosCliente;
+            if (nome) { const el = document.getElementById('nomeCliente'); if (el) el.value = nome; }
+            if (telefone) { const el = document.getElementById('celularCliente'); if (el) el.value = telefone; }
+            if (endereco) { const el = document.getElementById('enderecoCliente'); if (el) el.value = endereco; }
+            if (numero) { const el = document.getElementById('numeroCasa'); if (el) el.value = numero; }
+            if (complemento) { const el = document.getElementById('complemento'); if (el) el.value = complemento; }
+        }
+
+        // Restaura o estado do PIX
+        state.currentPaymentId = pedidoData.paymentId;
+        state.pedidoAtual = pedidoData.pedidoId;
+
+        // Abre o carrinho na etapa de pagamento
+        if (!document.getElementById('cart-sidebar')?.classList.contains('open')) {
+            toggleCarrinho();
+        }
+        checkoutStep = 2;
+        showCheckoutStep();
+        selectPaymentMethod('pix');
+
+        // Reinicia a verificação do PIX
+        setTimeout(() => { PixManager.iniciarVerificacao(); }, 500);
+
+        this.fecharModal();
+    },
+
+    /** Descarta o pedido pendente e fecha o modal. */
+    cancelarRecuperacao() {
+        this.limparPedidoPendente();
+        this.fecharModal();
+    },
+
+    /** Fecha o modal de recuperação com animação. */
+    fecharModal() {
+        const modal = document.getElementById('modal-recuperacao-pedido');
+        if (modal) {
+            modal.style.opacity = '0';
+            setTimeout(() => { modal.remove(); document.body.style.overflow = ''; }, 400);
+        }
+    }
+};
+
+
+// =============================================
+// VERIFICAÇÃO DE PEDIDO PENDENTE AO INICIAR
+// Executada 2 segundos após o carregamento da página
+// =============================================
+
+/**
+ * Verifica ao abrir o app se há um pedido PIX pendente.
+ * 
+ * Comportamentos:
+ * - Status 'approved' → vai direto para o WhatsApp (já foi pago)
+ * - Status 'pending' → exibe modal para o usuário continuar
+ * - Status expirado/cancelado → descarta silenciosamente
+ * - Erro de rede → exibe modal por precaução
+ */
+async function verificarPedidoPendenteAoIniciar() {
+    console.log('🔍 Verificando pedidos pendentes ao iniciar...');
+
+    const pedidoData = await PedidoRecovery.verificarPedidoPendente();
+    if (!pedidoData) {
+        console.log('📭 Nenhum pedido pendente encontrado');
+        return;
+    }
+
+    console.log('📦 Pedido pendente encontrado:', pedidoData.pedidoId);
+
+    if (!pedidoData.paymentId) {
+        console.log('⚠️ Pedido sem paymentId, mostrando modal');
+        setTimeout(() => PedidoRecovery.mostrarModalRecuperacao(pedidoData), 1500);
+        return;
+    }
+
+    try {
+        // Consulta o status atual do pagamento na API
+        const response = await fetch(
+            `${API_BASE}/.netlify/functions/pedido-status?id=${pedidoData.paymentId}&t=${Date.now()}`,
+            { cache: 'no-store', headers: { 'Cache-Control': 'no-cache' } }
+        );
+
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+
+        const data = await response.json();
+        console.log('📊 Status do pedido pendente:', data.status);
+
+        if (data.status === 'approved') {
+            // ─────── PAGAMENTO JÁ CONFIRMADO ───────
+            console.log('🎉 Pagamento já confirmado! Abrindo WhatsApp...');
+
+            // Restaura o carrinho e dados do cliente
+            window.carrinho = pedidoData.carrinho || [];
+            CarrinhoManager.set(window.carrinho);
+            atualizarContadorCarrinho();
+
+            if (pedidoData.dadosCliente) {
+                const { nome, telefone, endereco, numero, complemento } = pedidoData.dadosCliente;
+                if (nome) { const el = document.getElementById('nomeCliente'); if (el) el.value = nome; }
+                if (telefone) { const el = document.getElementById('celularCliente'); if (el) el.value = telefone; }
+                if (endereco) { const el = document.getElementById('enderecoCliente'); if (el) el.value = endereco; }
+                if (numero) { const el = document.getElementById('numeroCasa'); if (el) el.value = numero; }
+                if (complemento) { const el = document.getElementById('complemento'); if (el) el.value = complemento; }
+            }
+
+            state.isPaymentConfirmed = true;
+            state.currentPaymentId = pedidoData.paymentId;
+            state.pedidoAtual = pedidoData.pedidoId;
+
+            // Registra a venda no relatório
+            try {
+                let totalVenda = 0;
+                if (pedidoData.total > 0) {
+                    totalVenda = pedidoData.total;
+                } else if (pedidoData.carrinho?.length > 0) {
+                    const subtotal = pedidoData.carrinho.reduce((sum, item) => sum + (parseFloat(item.preco) * parseInt(item.quantidade)), 0);
+                    totalVenda = subtotal + CONFIG.TAXA_ENTREGA;
+                }
+                if (totalVenda > 0) await registrarVendaNoRelatorio(totalVenda);
+                await diminuirEstoqueAposPagamento();
+            } catch (err) {
+                console.error('❌ Erro ao registrar venda recuperada:', err);
+            }
+
+            PedidoRecovery.limparPedidoPendente();
+
+            // Abre o carrinho e exibe a notificação de WhatsApp
+            setTimeout(() => {
+                if (!document.getElementById('cart-sidebar')?.classList.contains('open')) toggleCarrinho();
+                checkoutStep = 2;
+                showCheckoutStep();
+                selectPaymentMethod('pix');
+                setTimeout(() => {
+                    if (WhatsAppManager) WhatsAppManager.mostrarNotificacaoModal();
+                }, 800);
+            }, 500);
+
+        } else if (data.status === 'pending') {
+            // ─────── AINDA PENDENTE ───────
+            console.log('⏳ PIX ainda pendente, mostrando modal de recuperação');
+            setTimeout(() => PedidoRecovery.mostrarModalRecuperacao(pedidoData), 1500);
+
+        } else {
+            // ─────── EXPIRADO OU CANCELADO ───────
+            console.log(`❌ Pagamento ${data.status}, descartando pedido pendente`);
+            PedidoRecovery.limparPedidoPendente();
+        }
+
+    } catch (error) {
+        console.error('❌ Erro ao verificar status do pedido pendente:', error);
+        // Por segurança, mostra o modal se não conseguiu verificar
+        setTimeout(() => PedidoRecovery.mostrarModalRecuperacao(pedidoData), 1500);
+    }
+}
+
+
+// =============================================
+// INICIALIZAÇÃO DA APLICAÇÃO
+// Chamada após a conexão com o Supabase ser estabelecida
+// =============================================
+
+function iniciarAplicacao() {
+    console.log('🚀 Iniciando aplicação...');
+    atualizarStatusLoading('Carregando produtos...');
+
+    // Carrega dados do banco
+    carregarProdutos();
+    carregarProdutosPromocao();
+
+    // Atualiza o contador do carrinho com dados do localStorage
+    atualizarContadorCarrinho();
+
+    // Configura os campos de busca
+    configurarBuscaDesktop();
+    configurarBuscaMobile();
+
+    // Atualiza o resumo do PIX (pode estar visível antes dos dados carregarem)
+    setTimeout(() => PixManager.atualizarResumo(), 100);
+
+    // Configura o botão de gerar PIX
+    const btnGerarPix = Utils.safeGetElement('generate-pix-btn');
+    if (btnGerarPix) {
+        btnGerarPix.addEventListener('click', (e) => {
+            if (state.isPixProcessing) { e.preventDefault(); return; }
+            PixManager.gerar();
+        });
+    }
+
+    // Fecha a sidebar ao clicar no overlay
+    const cartOverlay = document.getElementById('cart-overlay');
+    const mobileOverlay = document.getElementById('mobile-overlay');
+    if (cartOverlay) cartOverlay.addEventListener('click', toggleCarrinho);
+    if (mobileOverlay) mobileOverlay.addEventListener('click', toggleMobileMenu);
+
+    // Configura os eventos do carrossel de promoções
+    const carousel = document.getElementById('promo-carousel');
+    if (carousel) {
+        carousel.addEventListener('mouseenter', pausarAutoSlide);
+        carousel.addEventListener('mouseleave', iniciarAutoSlide);
+        carousel.addEventListener('touchstart', pausarAutoSlide);
+        carousel.addEventListener('touchmove', () => { isScrolling = true; }, { passive: true });
+        carousel.addEventListener('touchend', () => { setTimeout(() => { isScrolling = false; }, 150); });
+    }
+
+    // Atualização periódica a cada 30 segundos
+    setInterval(async () => {
+        console.log('🔄 Atualização periódica de produtos...');
+        await carregarProdutos();
+        await carregarProdutosPromocao();
+    }, 30000);
+
+    // Fecha modais com a tecla Escape
+    document.addEventListener('keydown', function(e) {
+        if (e.key === 'Escape') {
+            const sidebar = document.getElementById('cart-sidebar');
+            if (sidebar?.classList.contains('open')) toggleCarrinho();
+            if (isMobileMenuOpen) toggleMobileMenu();
+            limparBusca();
+        }
+    });
+
+    // Esconde o loading global após tudo estar pronto
+    setTimeout(() => esconderLoadingGlobal(), 1500);
+
+    console.log('✅ Aplicação iniciada com sucesso!');
+}
+
+
+// =============================================
+// CONFIGURAÇÃO DO TAILWIND CSS
+// Tema personalizado da aplicação
+// =============================================
+window.tailwindConfig = {
+    darkMode: 'class',
+    theme: {
+        extend: {
+            colors: {
+                'primary': '#10b959',
+                'secondary': '#6b7280',
+                'background-light': '#f9fafb',
+                'background-dark': '#111827',
+                'highlight': '#f59e0b',
+                'text-light': '#1f2937',
+                'text-dark': '#f9fafb'
+            },
+            fontFamily: { 'display': ['Space Grotesk', 'sans-serif'] },
+            screens: { 'xs': '475px', '3xl': '1600px' }
+        }
+    }
+};
+
+
+// =============================================
+// CSS DO CARROSSEL
+// Responsividade dos slides por breakpoint
+// =============================================
+if (!document.querySelector('#carousel-styles')) {
+    const style = document.createElement('style');
+    style.id = 'carousel-styles';
+    style.textContent = `
+        .carousel-slide { width: 100%; max-width: 320px; }
+        @media (min-width: 768px) { .carousel-slide { width: calc(50% - 0.5rem); max-width: 288px; } #carousel-indicators { display: none !important; } }
+        @media (min-width: 1024px) { .carousel-slide { width: calc(33.333% - 0.666rem); max-width: 320px; } }
+        @media (min-width: 1280px) { .carousel-slide { width: calc(25% - 0.75rem); max-width: 320px; } }
+        @media (max-width: 767px) { #carousel-indicators { display: flex !important; } }
+        .carousel-btn { border: 1px solid #e5e7eb; background: white; box-shadow: 0 2px 4px rgba(0,0,0,0.1); transition: all 0.3s ease; }
+        .carousel-btn:hover { background: #f9fafb; transform: scale(1.05); box-shadow: 0 4px 8px rgba(0,0,0,0.15); }
+        .carousel-btn:active { transform: scale(0.95); }
+        .dark .carousel-btn { border-color: #374151; background: #374151; color: #f9fafb; }
+        .dark .carousel-btn:hover { background: #4b5563; }
+    `;
+    document.head.appendChild(style);
+}
+
+
+// =============================================
+// EVENTO DOMCONTENTLOADED
+// Ponto de entrada principal da aplicação
+// =============================================
+document.addEventListener('DOMContentLoaded', function() {
+    console.log('📦 DOM carregado, iniciando sistema MercadoFresh...');
+
+    mostrarLoadingGlobal();
+    atualizarStatusLoading('Inicializando MercadoFresh...');
+
+    inicializarSupabase();
+
+    if (typeof tailwind !== 'undefined') {
+        tailwind.config = window.tailwindConfig;
+    }
+
+    // Verifica pedidos pendentes após 2 segundos (tempo para o Supabase conectar)
+    setTimeout(() => verificarPedidoPendenteAoIniciar(), 2000);
+});
+
+
+// =============================================
+// EXPOSIÇÃO GLOBAL DE FUNÇÕES E OBJETOS
+// Necessário para chamadas a partir do HTML (onclick, etc.)
+// =============================================
+window.gerarPagamentoPix = () => PixManager.gerar();
+window.copiarPixCode = () => PixManager.copiarCodigo();
+window.Utils = Utils;
+window.PixManager = PixManager;
+window.WhatsAppManager = WhatsAppManager;
+window.CarrinhoManager = CarrinhoManager;
+window.PedidoRecovery = PedidoRecovery;
+window.carregarProdutos = carregarProdutos;
+window.atualizarContadorCarrinho = atualizarContadorCarrinho;
+window.adicionarAoCarrinho = adicionarAoCarrinho;
+window.removerDoCarrinho = removerDoCarrinho;
+window.atualizarQuantidade = atualizarQuantidade;
+window.toggleCarrinho = toggleCarrinho;
+window.toggleMobileMenu = toggleMobileMenu;
+window.filtrarPorCategoria = filtrarPorCategoria;
+window.buscarProdutos = buscarProdutos;
+window.limparBusca = limparBusca;
+window.buscaRapida = buscaRapida;
+window.abrirDetalhesProduto = abrirDetalhesProduto;
+window.nextCheckoutStep = nextCheckoutStep;
+window.prevCheckoutStep = prevCheckoutStep;
+window.selectPaymentMethod = selectPaymentMethod;
+window.processPayment = processPayment;
+window.finalizarCompra = finalizarCompra;
+window.toggleTroco = toggleTroco;
+window.formatarValorTroco = Utils.formatarValorTroco;
+window.carregarProdutosPromocao = carregarProdutosPromocao;
+window.irParaSlide = irParaSlide;
+window.mudarSlideSuave = mudarSlideSuave;
+window.pausarAutoSlide = pausarAutoSlide;
+window.iniciarAutoSlide = iniciarAutoSlide;
+window.reiniciarAutoSlide = reiniciarAutoSlide;
+window.mostrarLoadingGlobal = mostrarLoadingGlobal;
+window.esconderLoadingGlobal = esconderLoadingGlobal;
+window.atualizarStatusLoading = atualizarStatusLoading;
+window.registrarVendaNoRelatorio = registrarVendaNoRelatorio;
+window.diminuirEstoqueAposPagamento = diminuirEstoqueAposPagamento;
+window.verificarPedidoPendenteAoIniciar = verificarPedidoPendenteAoIniciar;
+window.checkoutStep = checkoutStep;
+window.showCheckoutStep = showCheckoutStep;
+window.state = state;
+
+// =============================================
+// DARK MODE TOGGLE
+// Salva preferência no localStorage e aplica
+// a classe "dark" no <html> para o Tailwind
+// =============================================
